@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from hueify import ConnectionStatus, EventStream, Hueify
+from hueify import ConnectionStatus, EventStream, Hueify, ReconnectPolicy, RetryEvent
 from hueify.models import LightEvent, ResourceType
 from hueify.resources import (
     GroupedLightNamespace,
@@ -17,6 +17,48 @@ from hueify.resources import (
 
 VALID_IP = "192.168.1.100"
 VALID_APP_KEY = "a" * 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, 3])
+async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> None:
+    policy = ReconnectPolicy(
+        initial_backoff=0.001, max_backoff=0.001, max_retries=limit
+    )
+    async with Hueify(VALID_IP, VALID_APP_KEY, reconnect=policy) as hue:
+        seen: list[RetryEvent] = []
+
+        @hue.on_retry
+        def broken_handler(event: RetryEvent) -> None:
+            raise ValueError("observer failed")
+
+        @hue.on_retry
+        def record(event: RetryEvent) -> None:
+            seen.append(event)
+
+        with (
+            patch.object(
+                hue.events._stream,
+                "run_once",
+                side_effect=httpx.ConnectError("offline"),
+            ) as connect,
+            patch("hueify.sse.retry.random.uniform", return_value=0),
+        ):
+            async with asyncio.timeout(1):
+                with pytest.raises(httpx.ConnectError, match="offline"):
+                    await hue.start_stream(timeout=10)
+            assert connect.await_count == limit + 1
+            assert seen == [
+                RetryEvent(source="sse", attempt=i, max_retries=limit, delay=0.0005)
+                for i in range(1, limit + 1)
+            ]
+            hue.off_retry(record)
+            hue.off_retry(broken_handler)
+            await hue.start_stream()
+            async with asyncio.timeout(1):
+                await hue.events._task
+            assert len(seen) == limit
+            assert connect.await_count == 2 * (limit + 1)
 
 
 @pytest.mark.asyncio

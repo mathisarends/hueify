@@ -20,6 +20,14 @@ class ReconnectPolicy:
     # signal - it is the upper bound on how long a dead socket can look alive.
     read_timeout: float = 90.0
 
+    # Consecutive reconnect attempts after the initial connection attempt.
+    max_retries: int | None = None
+
+    def __post_init__(self) -> None:
+        limit = self.max_retries
+        if limit is not None and (type(limit) is not int or limit < 0):
+            raise ValueError("max_retries must be a non-negative integer or None")
+
 
 class Backoff:
     """Exponentially growing delays, jittered so parallel clients do not sync up."""

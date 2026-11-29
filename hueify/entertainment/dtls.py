@@ -16,6 +16,7 @@ from hueify.entertainment.crypto import (
     SessionKeys,
 )
 from hueify.errors import EntertainmentAuthenticationError, EntertainmentError
+from hueify.retry import HandshakePhase
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ _NO_SESSION_ID = b"\x00"
 _NULL_COMPRESSION_METHOD = b"\x01\x00"
 
 type _SendFlight = Callable[[], None]
+type _HandshakeRetry = Callable[[HandshakePhase, int, int], None]
 
 
 class ContentType(IntEnum):
@@ -153,11 +155,14 @@ class DtlsPskConnection:
         datagrams: _Datagrams,
         identity: bytes,
         psk: bytes,
+        *,
+        on_retry: _HandshakeRetry | None = None,
     ) -> None:
         self._transport = transport
         self._datagrams = datagrams
         self._identity = identity
         self._psk = psk
+        self._on_retry = on_retry
 
         self._epoch = 0
         self._send_sequences = {0: 0}
@@ -187,13 +192,17 @@ class DtlsPskConnection:
         identity: str,
         client_key: str,
         port: int = ENTERTAINMENT_PORT,
+        *,
+        on_retry: _HandshakeRetry | None = None,
     ) -> Self:
         psk = _decoded_client_key(client_key)
         loop = asyncio.get_running_loop()
         transport, datagrams = await loop.create_datagram_endpoint(
             _Datagrams, remote_addr=(host, port)
         )
-        connection = cls(transport, datagrams, identity.encode("utf-8"), psk)
+        connection = cls(
+            transport, datagrams, identity.encode("utf-8"), psk, on_retry=on_retry
+        )
         try:
             await connection._handshake()
         except BaseException:
@@ -245,7 +254,9 @@ class DtlsPskConnection:
                 transcript=False,
             )
 
-        messages = await self._flight(send, {HandshakeType.HELLO_VERIFY_REQUEST})
+        messages = await self._flight(
+            "cookie", send, {HandshakeType.HELLO_VERIFY_REQUEST}
+        )
         return _parse_cookie(messages[HandshakeType.HELLO_VERIFY_REQUEST].body)
 
     async def _exchange_hello(self, client_random: bytes, cookie: bytes) -> bytes:
@@ -265,7 +276,9 @@ class DtlsPskConnection:
             )
 
         messages = await self._flight(
-            send, {HandshakeType.SERVER_HELLO, HandshakeType.SERVER_HELLO_DONE}
+            "server_hello",
+            send,
+            {HandshakeType.SERVER_HELLO, HandshakeType.SERVER_HELLO_DONE},
         )
         return _parse_server_random(messages[HandshakeType.SERVER_HELLO].body)
 
@@ -301,6 +314,7 @@ class DtlsPskConnection:
         expected = self._keys.server_finished(bytes(self._transcript))
         for attempt in range(_FLIGHT_ATTEMPTS):
             if attempt:
+                self._notify_retry("server_finished", attempt)
                 resend()
             try:
                 async with asyncio.timeout(_SERVER_FINISHED_TIMEOUT * 2**attempt):
@@ -329,11 +343,14 @@ class DtlsPskConnection:
 
     async def _flight(
         self,
+        phase: HandshakePhase,
         send: _SendFlight,
         wanted: set[HandshakeType],
     ) -> dict[int, HandshakeMessage]:
         collected: dict[int, HandshakeMessage] = {}
         for attempt in range(_FLIGHT_ATTEMPTS):
+            if attempt:
+                self._notify_retry(phase, attempt)
             send()
             try:
                 async with asyncio.timeout(_FLIGHT_TIMEOUT * 2**attempt):
@@ -353,6 +370,10 @@ class DtlsPskConnection:
             "Streaming has to be started on the entertainment area first, and "
             "only one application at a time can stream to it."
         )
+
+    def _notify_retry(self, phase: HandshakePhase, attempt: int) -> None:
+        if self._on_retry is not None:
+            self._on_retry(phase, attempt, _FLIGHT_ATTEMPTS - 1)
 
     def _send_handshake(
         self, message_type: HandshakeType, body: bytes, transcript: bool = True

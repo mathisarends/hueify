@@ -9,6 +9,7 @@ from hueify.models import (
     StreamAction,
 )
 from hueify.resources.base import ResourceId, UpdateNamespace
+from hueify.retry import RetryHandler
 
 ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE = "entertainment_configuration"
 
@@ -19,7 +20,11 @@ class EntertainmentNamespace(
     """The entertainment areas of the bridge, and the streams to them."""
 
     def __init__(
-        self, http_client: HttpClient, credentials: HueBridgeCredentials
+        self,
+        http_client: HttpClient,
+        credentials: HueBridgeCredentials,
+        *,
+        on_retry: RetryHandler | None = None,
     ) -> None:
         super().__init__(
             ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE,
@@ -28,6 +33,7 @@ class EntertainmentNamespace(
             http_client,
         )
         self._credentials = credentials
+        self._on_retry = on_retry
 
     async def update(
         self, area_id: ResourceId, data: EntertainmentConfigurationUpdate
@@ -52,4 +58,6 @@ class EntertainmentNamespace(
         area: EntertainmentConfiguration | ResourceId,
         rate: int = DEFAULT_RATE,
     ) -> EntertainmentStream:
-        return EntertainmentStream(area, self, self._credentials, rate)
+        return EntertainmentStream(
+            area, self, self._credentials, rate, on_retry=self._on_retry
+        )

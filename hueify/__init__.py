@@ -77,6 +77,7 @@ from hueify.resources import (
     UpdateNamespace,
     ZoneNamespace,
 )
+from hueify.retry import RetryEvent
 from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy
 
 __all__ = [
@@ -130,6 +131,7 @@ __all__ = [
     "ResourceRegistry",
     "ResourceType",
     "ResourceUpdate",
+    "RetryEvent",
     "Room",
     "RoomNamespace",
     "Scene",
