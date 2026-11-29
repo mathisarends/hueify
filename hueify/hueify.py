@@ -241,8 +241,9 @@ class Hueify:
     async def start_stream(self, timeout: float | None = None) -> None:
         """Start receiving events in the background; calling twice is harmless.
 
-        Pass a timeout to wait for the first connection and raise when the
-        bridge does not answer in time.
+        Pass a timeout to wait for the first connection. Authentication
+        failures are raised immediately. Retryable failures keep the stream
+        reconnecting in the background, even after a timeout.
         """
         await self.events.start(timeout)
 

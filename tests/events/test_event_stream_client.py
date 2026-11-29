@@ -236,15 +236,74 @@ class TestStartWithTimeout:
             await events.stop()
 
     @pytest.mark.asyncio
-    async def test_reports_the_real_cause_instead_of_a_bare_timeout(self) -> None:
+    async def test_terminal_authentication_failure_interrupts_startup_wait(
+        self,
+    ) -> None:
         events = make_events(INSTANT_RETRY)
         error = StreamAuthenticationError("rejected")
 
-        with patch.object(events._stream, "run_once", new=AsyncMock(side_effect=error)):
-            with pytest.raises(StreamAuthenticationError):
-                await events.start(timeout=0.2)
+        with (
+            patch.object(events._stream, "run_once", new=AsyncMock(side_effect=error)),
+            pytest.raises(StreamAuthenticationError) as caught,
+        ):
+            async with asyncio.timeout(1):
+                await events.start(timeout=30)
 
-            await events.stop()
+        assert caught.value is error
+        assert not events.running
+        await events.stop()
+
+    @pytest.mark.asyncio
+    async def test_retryable_failure_allows_startup_to_wait_for_recovery(self) -> None:
+        events = make_events(INSTANT_RETRY)
+        error = httpx.ConnectError("refused")
+        attempts = 0
+
+        async def connect() -> None:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise error
+            await events._connection.opened()
+            await never_returns()
+
+        with patch.object(events._stream, "run_once", side_effect=connect) as run_once:
+            try:
+                await events.start(timeout=1)
+                assert events.connected
+                assert run_once.await_count == 2
+            finally:
+                await events.stop()
+
+    @pytest.mark.asyncio
+    async def test_startup_timeout_reports_retryable_error_and_allows_recovery(
+        self,
+    ) -> None:
+        events = make_events(INSTANT_RETRY)
+        error = httpx.ConnectError("refused")
+        allow_connection = asyncio.Event()
+        first_attempt = True
+
+        async def connect() -> None:
+            nonlocal first_attempt
+            if first_attempt:
+                first_attempt = False
+                raise error
+            await allow_connection.wait()
+            await events._connection.opened()
+            await never_returns()
+
+        with patch.object(events._stream, "run_once", side_effect=connect):
+            try:
+                with pytest.raises(httpx.ConnectError) as caught:
+                    await events.start(timeout=0.05)
+
+                assert caught.value is error
+                assert events.running
+                allow_connection.set()
+                assert await events.wait_connected(timeout=1)
+            finally:
+                await events.stop()
 
 
 class TestReconnecting:

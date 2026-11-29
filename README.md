@@ -429,14 +429,13 @@ async def on_connection(status: ConnectionStatus) -> None:
 | `hue.events.running` | The stream is supervised - connected or reconnecting |
 | `hue.events.connected` | The connection to the bridge is open right now |
 | `hue.events.status` | `connected`, `since` and `last_event_at` in one snapshot |
-| `hue.events.last_error` | The latest connection failure; cleared after recovery |
+| `hue.events.last_error` | The latest connection failure in the current run, cleared after recovery |
 
-`hue.start_stream()` returns as soon as the stream is supervised, which is what
-a long-running app wants. A script that needs to be listening before it changes
-anything can pass `hue.start_stream(timeout=5)` instead: it waits for the first
-connection and raises if the bridge does not answer - with the rejected key or
-connection error as the cause, rather than a bare timeout. The stream keeps
-reconnecting either way. To wait for a *re*connection later on, use
+`await hue.start_stream()` returns as soon as the stream is supervised. Use
+`await hue.start_stream(timeout=5)` to wait for the first connection. A rejected
+application key stops the stream and raises `StreamAuthenticationError`
+immediately. On timeout, the call raises the latest connection error or
+`TimeoutError` while the stream keeps reconnecting. To wait for a reconnection, use
 `await hue.events.wait_connected(timeout=5)`, which returns `False` on timeout.
 These waits report the open transport; they do not wait for queued handlers or
 the recovery callbacks to finish. A queued handler can therefore wait for the
