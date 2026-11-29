@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from hueify.models.base import (
     HueModel,
@@ -126,15 +126,28 @@ class EffectAction(HueModel):
     parameters: EffectParameters | None = None
 
 
-class EffectStatus(HueModel):
+class EffectActionState(HueModel):
+    """An action reported by the bridge, which may contain only capabilities."""
+
     effect: str | None = None
     effect_values: list[str] | None = None
     parameters: EffectParameters | None = None
 
 
+class EffectStatus(EffectActionState):
+    """The current effect state reported by the bridge."""
+
+
 class EffectsV2State(HueModel):
-    action: EffectAction | None = None
+    action: EffectActionState | None = None
     status: EffectStatus | None = None
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _read_action(cls, action: object) -> object:
+        if isinstance(action, EffectAction):
+            return action.model_dump(exclude_unset=True)
+        return action
 
 
 class EffectsV2Update(HueRequest):

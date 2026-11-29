@@ -167,6 +167,45 @@ async def test_deletes_use_specification_paths(bridge, kind: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_light_reads_keep_effect_action_capabilities_without_an_effect(
+    bridge,
+) -> None:
+    hue, _, responses = bridge
+    action = {"effect_values": ["no_effect", "candle"]}
+    light = {**resource_payload("light"), "effects_v2": {"action": action}}
+    responses.extend([{"data": [light]}, {"data": [resource_payload("room"), light]}])
+
+    (listed,) = (await hue.lights.list()).data
+    _, from_inventory = (await hue.resources.list()).data
+    assert isinstance(from_inventory, m.Light)
+    assert from_inventory.effects_v2 == listed.effects_v2
+    assert listed.effects_v2 is not None
+    assert listed.effects_v2.action is not None
+    assert listed.effects_v2.action.effect is None
+    assert listed.effects_v2.action.effect_values == ["no_effect", "candle"]
+
+
+def test_effect_action_writes_still_require_an_effect() -> None:
+    with pytest.raises(ValidationError) as caught:
+        m.EffectsV2Update.model_validate({"action": {"effect_values": ["candle"]}})
+
+    assert any(
+        error["loc"] == ("action", "effect") and error["type"] == "missing"
+        for error in caught.value.errors()
+    )
+
+
+def test_effect_action_state_accepts_an_existing_action_model() -> None:
+    action = m.EffectAction(effect="candle", firmware_field="retained")
+
+    state = m.EffectsV2State.model_validate({"action": action})
+
+    assert state.model_dump(exclude_unset=True) == {
+        "action": {"effect": "candle", "firmware_field": "retained"}
+    }
+
+
+@pytest.mark.asyncio
 async def test_collection_discovery_parses_mixed_and_future_resources(bridge) -> None:
     hue, requests, responses = bridge
     kinds = [*KINDS, "future_sensor"]
