@@ -46,5 +46,6 @@ required changes and examples for agents and maintainers.
 - Reduce response parsing allocations and namespace overhead.
 
 The `v0.9.0` tag currently contains package version `0.8.1` in
-`pyproject.toml`. Resolve the release version explicitly before publishing;
-the tag alone does not determine the installed package version.
+`pyproject.toml`. Set the next package version explicitly before following the
+[release guide](docs/releasing.md). The release workflow checks that the tag and
+package version match before publishing to PyPI via Trusted Publishing.
