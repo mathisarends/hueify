@@ -1,13 +1,22 @@
 import ssl
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, TypeAdapter
 
 from hueify.credentials import HueBridgeCredentials
-from hueify.models import HueApiResponse, ResourceIdentifier
+from hueify.models import HueApiResponse, HueRequest, ResourceIdentifier
 from hueify.models.base import _BRIDGE_READ_CONTEXT
 
 _WRITE_RESPONSE = TypeAdapter(HueApiResponse[ResourceIdentifier])
+
+
+def _write_payload(data: BaseModel) -> dict[str, Any]:
+    if isinstance(data, HueRequest):
+        # Validate field values again, including any pre-built nested models.
+        values = data.model_dump(mode="python", round_trip=True, warnings=False)
+        data = type(data).model_validate(values)
+    return data.model_dump(mode="json", exclude_none=True)
 
 
 class HttpClient:
@@ -53,7 +62,7 @@ class HttpClient:
         response = await self._client.post(
             self._url(endpoint),
             headers=self._headers,
-            json=data.model_dump(mode="json", exclude_none=True),
+            json=_write_payload(data),
         )
         response.raise_for_status()
         return _WRITE_RESPONSE.validate_json(response.content)
@@ -64,7 +73,7 @@ class HttpClient:
         response = await self._client.put(
             self._url(endpoint),
             headers=self._headers,
-            json=data.model_dump(mode="json", exclude_none=True),
+            json=_write_payload(data),
         )
         response.raise_for_status()
         return _WRITE_RESPONSE.validate_json(response.content)

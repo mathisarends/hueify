@@ -136,6 +136,57 @@ async def test_snapshots_cannot_be_sent_as_native_updates(bridge, kind: str) -> 
 
 
 @pytest.mark.asyncio
+async def test_typed_update_rejects_an_extra_field_added_after_construction(
+    bridge,
+) -> None:
+    hue, requests, responses = bridge
+    update = m.LightUpdate()
+    update.brightnes = 42
+
+    with pytest.raises(ValidationError, match="extra_forbidden") as caught:
+        await hue.lights.update(RESOURCE_ID, update)
+
+    assert caught.value.errors()[0]["loc"] == ("brightnes",)
+    assert not requests
+
+    responses.append(write_response("light"))
+    await hue.resources.of("light").update(RESOURCE_ID, update)
+    assert json.loads(requests[0].content) == {"brightnes": 42}
+
+
+@pytest.mark.asyncio
+async def test_typed_update_revalidates_mutated_nested_values(bridge) -> None:
+    hue, requests, responses = bridge
+    dimming = m.DimmingState(brightness=50)
+    update = m.LightUpdate(dimming=dimming)
+    dimming.brightness = 400
+
+    with pytest.raises(ValidationError, match="less_than_equal") as caught:
+        await hue.lights.update(RESOURCE_ID, update)
+
+    assert caught.value.errors()[0]["loc"] == ("dimming", "brightness")
+    assert not requests
+
+    dimming.brightness = 42
+    responses.append(write_response("light"))
+    await hue.lights.update(RESOURCE_ID, update)
+    assert json.loads(requests[0].content) == {"dimming": {"brightness": 42}}
+
+
+@pytest.mark.asyncio
+async def test_typed_create_revalidates_items_added_to_a_request_list(bridge) -> None:
+    hue, requests, _ = bridge
+    data = m.GroupCreate(metadata=m.GroupMetadata(name="Office", archetype="office"))
+    data.children.append({"rid": "not-a-uuid", "rtype": "device"})
+
+    with pytest.raises(ValidationError, match="uuid_parsing") as caught:
+        await hue.rooms.create(data)
+
+    assert caught.value.errors()[0]["loc"] == ("children", 0, "rid")
+    assert not requests
+
+
+@pytest.mark.asyncio
 async def test_unspecified_update_schemas_require_an_explicit_request(bridge) -> None:
     hue, requests, responses = bridge
     with pytest.raises(TypeError, match="ResourceUpdate"):
