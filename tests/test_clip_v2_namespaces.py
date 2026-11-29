@@ -182,6 +182,34 @@ async def test_collection_discovery_parses_mixed_and_future_resources(bridge) ->
 
 
 @pytest.mark.asyncio
+async def test_behavior_instance_reads_accept_flat_and_nested_dependees(bridge) -> None:
+    hue, _, responses = bridge
+    flat = {"rid": str(RESOURCE_ID), "rtype": "room"}
+    target = {"rid": str(OWNER_ID), "rtype": "device"}
+    payload = {
+        **resource_payload("behavior_instance"),
+        "dependees": [flat, {"target": target, "level": "critical"}],
+    }
+    responses.extend(
+        [
+            {"data": [payload]},
+            {"data": [resource_payload("light"), payload]},
+        ]
+    )
+
+    (listed,) = (await hue.behavior_instances.list()).data
+    _, from_inventory = (await hue.resources.list()).data
+    assert isinstance(from_inventory, m.BehaviorInstance)
+    assert from_inventory.dependees == listed.dependees
+    flat_dependee, nested_dependee = listed.dependees
+    assert flat_dependee.model_dump(mode="json", exclude_none=True) == flat
+    assert nested_dependee.rid == OWNER_ID
+    assert nested_dependee.rtype is m.ResourceType.DEVICE
+    assert nested_dependee.level == "critical"
+    assert nested_dependee.target == m.ResourceReference.model_validate(target)
+
+
+@pytest.mark.asyncio
 async def test_resource_references_resolve_through_their_namespace(bridge) -> None:
     hue, requests, responses = bridge
     responses.append({"data": [resource_payload("motion")]})

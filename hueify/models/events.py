@@ -44,6 +44,7 @@ from hueify.models.lighting import (
     TimedEffectsState,
 )
 from hueify.models.services import (
+    BehaviorDependee,
     BellState,
     ButtonState,
     ContactReport,
@@ -311,7 +312,7 @@ class BehaviorInstanceEvent(HueEvent, NamedServiceMixin):
     enabled: bool | None = None
     state: dict[str, Any] | None = None
     configuration: dict[str, Any] | None = None
-    dependees: list[ResourceReference] | None = None
+    dependees: list[BehaviorDependee] | None = None
     status: str | None = None
     last_error: str | None = None
     metadata: MetadataUpdate | None = None
