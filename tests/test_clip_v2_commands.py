@@ -295,6 +295,38 @@ async def test_gradient_preserves_order_and_has_no_read_only_capabilities(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("namespace", ["rooms", "zones"])
+async def test_group_update_rejects_a_create_payload(bridge, namespace: str) -> None:
+    hue, requests, _ = bridge
+    data = m.GroupCreate(metadata=m.GroupMetadata(name="Office", archetype="office"))
+
+    with pytest.raises(TypeError, match="update expects GroupUpdate"):
+        await getattr(hue, namespace).update(RESOURCE_ID, data)
+
+    assert not requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("namespace", "kind"), [("rooms", "room"), ("zones", "zone")])
+async def test_group_update_only_sends_children_when_supplied(
+    bridge, namespace: str, kind: str
+) -> None:
+    hue, requests, responses = bridge
+    responses.extend([write_response(kind), write_response(kind)])
+    group = getattr(hue, namespace)
+
+    await group.update(
+        RESOURCE_ID, m.GroupUpdate(metadata=m.GroupMetadataUpdate(name="Office"))
+    )
+    await group.update(RESOURCE_ID, m.GroupUpdate(children=[]))
+
+    assert [json.loads(request.content) for request in requests] == [
+        {"metadata": {"name": "Office"}},
+        {"children": []},
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["room", "zone", "scene", "smart_scene"])
 async def test_creation_posts_complete_payloads_with_validated_required_fields(
     bridge, kind: str

@@ -425,7 +425,7 @@ class GroupUpdate(HueRequest):
     children: list[ResourceReference] | None = None
 
 
-class GroupCreate(GroupUpdate):
+class GroupCreate(HueRequest):
     metadata: GroupMetadata
     children: list[ResourceReference] = Field(default_factory=list)
 
