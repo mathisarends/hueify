@@ -1,17 +1,17 @@
 # Changelog
 
-All notable changes are recorded here. Changes under **Unreleased** are
-compared with the repository tag `v0.9.0`; they are not a published release.
-For each future change, update this section in the same commit. Mark incompatible
-changes **Breaking** and link to actionable before/after migration instructions
-in [the migration guide](docs/migration.md). At release time, move the entries
-under a version and date and start a new Unreleased section.
+All notable changes are recorded here. Record new changes under **Unreleased**
+in the same commit. Mark incompatible changes **Breaking** and link to migration
+instructions in [the migration guide](docs/migration.md). At release time, move
+the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+## 0.10.0 - 2026-11-29
+
 ### Breaking
 
-The [migration guide](docs/migration.md#from-v090-to-unreleased) describes the
+The [migration guide](docs/migration.md#from-v090-to-v0100) describes the
 required changes and examples for agents and maintainers.
 
 - Scene, room and zone creation require dedicated create models; typed writes
@@ -36,6 +36,8 @@ required changes and examples for agents and maintainers.
   power-up and signaling helpers; smart-scene and sensor commands.
 - Scene lookup scoped to a room or zone, exact-only name lookup, configurable
   REST timeout, TLS verification and transport, and bounded SSE event queues.
+- Async `StreamEvent.RETRY` notifications for SSE reconnects and entertainment
+  handshakes.
 
 ### Fixed
 
@@ -43,9 +45,10 @@ required changes and examples for agents and maintainers.
   validate merged credentials, and improve SSE lifecycle handling.
 - Confirm, retry, order and deduplicate DTLS handshake messages; reject failed
   entertainment-area starts and preserve stream errors and statistics.
+- Apply the client's TLS verification settings to SSE, retry transient startup
+  failures, and surface rejected application keys as `StreamAuthenticationError`.
+- Surface entertainment-area release failures so callers can retry closing the
+  stream.
+- Recognize capability-only `effects_v2` actions and nested behavior instance
+  dependee targets. Revalidate typed request models before sending writes.
 - Reduce response parsing allocations and namespace overhead.
-
-The `v0.9.0` tag currently contains package version `0.8.1` in
-`pyproject.toml`. Set the next package version explicitly before following the
-[release guide](docs/releasing.md). The release workflow checks that the tag and
-package version match before publishing to PyPI via Trusted Publishing.

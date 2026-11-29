@@ -1,11 +1,11 @@
 # Migration guide
 
-## From `v0.9.0` to Unreleased
+## From `v0.9.0` to `v0.10.0`
 
-This guide compares the repository tag `v0.9.0` with the current development
-version. **Unreleased is not a package version.** The tag itself declares
-`0.8.1` in `pyproject.toml`; check the actual installed version and source when
-planning an upgrade. See [CHANGELOG.md](../CHANGELOG.md) for the change list.
+This guide covers the upgrade to `0.10.0`. The repository tag `v0.9.0` declares
+`0.8.1` in `pyproject.toml`, while the PyPI release reports `0.9.0`. Check the
+installed version and source when planning an upgrade. See
+[CHANGELOG.md](../CHANGELOG.md) for the change list.
 
 ### Breaking: CLI removal
 
@@ -117,6 +117,10 @@ re-raises a stored sender error even after `close()`; catch it where shutdown
 is awaited. A successful subsequent `open()` clears the previous error and
 resets statistics.
 
+If stopping the entertainment area fails, `close()` and context manager exit
+raise the bridge or transport error. Keep the `Hueify` client open and call
+`await stream.close()` again to retry releasing the area.
+
 ### Breaking: lookups and bridge errors
 
 `get_one()` and `find_by_name()` now raise `BridgeError` when the bridge
@@ -145,6 +149,11 @@ connected callbacks run. Do not make a queued handler wait for a connected
 callback, or the two can deadlock. Stopping cancels active handlers and discards
 pending events; callbacks requesting stop should return promptly. See
 [Event stream](../README.md#event-stream) for lifecycle and resync details.
+
+Use `await hue.start_stream(timeout=5)` when you need to wait for the initial
+SSE connection. A rejected application key raises `StreamAuthenticationError`
+and stops the stream. A transient failure can leave retries running in the
+background after the wait raises.
 
 ### Upgrade checklist for agents
 
