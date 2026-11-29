@@ -139,8 +139,12 @@ class TestOpening:
             errors=[HueApiError(description="area is busy")]
         )
         stream = make_stream(areas, credentials)
-        with pytest.raises(EntertainmentError, match="area is busy"):
+        with pytest.raises(
+            EntertainmentError, match="Could not start entertainment area: area is busy"
+        ) as caught:
             await stream.open()
+        assert isinstance(caught.value.__cause__, BridgeError)
+        assert caught.value.__cause__.errors == tuple(areas.start.return_value.errors)
         await stream.close()
         areas.stop.assert_not_awaited()
         assert dtls.connection.connected_to is None

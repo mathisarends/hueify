@@ -142,11 +142,12 @@ class EntertainmentStream:
         area = await self._resolve_area()
         frame = Frame(channel.channel_id for channel in area.channels)
         response = await self._areas.start(area.id)
-        if response.errors:
-            descriptions = "; ".join(error.description for error in response.errors)
+        try:
+            response.raise_for_errors()
+        except BridgeError as error:
             raise EntertainmentError(
-                f"Could not start entertainment area: {descriptions}"
-            )
+                f"Could not start entertainment area: {error}"
+            ) from error
         self._area = area
         try:
             self._connection = await connection_type.connect(

@@ -4,14 +4,16 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Discriminator, Field, Tag
+from pydantic import Field, Tag
 
 from hueify.models.base import (
+    _FALLBACK_TAG,
     HueModel,
     HueResource,
     MetadataUpdate,
     ResourceReference,
     ResourceType,
+    _resource_discriminator,
 )
 from hueify.models.lighting import (
     AlertState,
@@ -402,66 +404,7 @@ class GroupedLightEvent(_OwnedEvent, LightStateMixin):
     signaling: SignalingState | None = None
 
 
-_UNTYPED_EVENT = "other"
-_TYPED_EVENTS = frozenset(
-    {
-        "light",
-        "room",
-        "zone",
-        "scene",
-        "entertainment_configuration",
-        "device",
-        "device_power",
-        "device_software_update",
-        "bridge",
-        "bridge_home",
-        "service_group",
-        "motion",
-        "camera_motion",
-        "temperature",
-        "light_level",
-        "button",
-        "bell_button",
-        "relative_rotary",
-        "contact",
-        "tamper",
-        "grouped_motion",
-        "grouped_light_level",
-        "zigbee_connectivity",
-        "zgp_connectivity",
-        "wifi_connectivity",
-        "zigbee_device_discovery",
-        "entertainment",
-        "speaker",
-        "behavior_script",
-        "behavior_instance",
-        "geofence_client",
-        "geolocation",
-        "homekit",
-        "matter",
-        "matter_fabric",
-        "convenience_area_motion",
-        "security_area_motion",
-        "motion_area_candidate",
-        "motion_area_configuration",
-        "switch_input_configuration",
-        "smart_scene",
-        "grouped_light",
-    }
-)
-
-
-def _event_tag(value: Any) -> str:
-    resource_type = (
-        value.get("type") if isinstance(value, dict) else getattr(value, "type", None)
-    )
-    tag = str(resource_type)
-    return tag if tag in _TYPED_EVENTS else _UNTYPED_EVENT
-
-
-# Resource types hueify models explicitly are parsed into their own event; every
-# other type the bridge reports stays a plain HueEvent instead of failing.
-AnyHueEvent = Annotated[
+_EventVariants = (
     Annotated[LightEvent, Tag("light")]
     | Annotated[RoomEvent, Tag("room")]
     | Annotated[ZoneEvent, Tag("zone")]
@@ -504,9 +447,10 @@ AnyHueEvent = Annotated[
     | Annotated[SwitchInputConfigurationEvent, Tag("switch_input_configuration")]
     | Annotated[SmartSceneEvent, Tag("smart_scene")]
     | Annotated[GroupedLightEvent, Tag("grouped_light")]
-    | Annotated[HueEvent, Tag(_UNTYPED_EVENT)],
-    Discriminator(_event_tag),
-]
+    | Annotated[HueEvent, Tag(_FALLBACK_TAG)]
+)
+
+AnyHueEvent = Annotated[_EventVariants, _resource_discriminator(_EventVariants)]
 
 
 class HueEventMessage(HueModel):

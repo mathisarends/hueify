@@ -1,10 +1,10 @@
 """Typed mixed-resource responses from the CLIP v2 inventory endpoint."""
 
-from typing import Annotated, Any
+from typing import Annotated
 
-from pydantic import Discriminator, Tag
+from pydantic import Tag
 
-from hueify.models.base import HueResource
+from hueify.models.base import _FALLBACK_TAG, HueResource, _resource_discriminator
 from hueify.models.lighting import (
     EntertainmentConfiguration,
     GroupedLight,
@@ -52,64 +52,7 @@ from hueify.models.services import (
     ZigbeeDeviceDiscovery,
 )
 
-
-def _resource_tag(value: Any) -> str:
-    kind = (
-        value.get("type") if isinstance(value, dict) else getattr(value, "type", None)
-    )
-    tag = str(kind)
-    return tag if tag in _RESOURCE_TYPES else "other"
-
-
-_RESOURCE_TYPES = frozenset(
-    {
-        "light",
-        "grouped_light",
-        "room",
-        "zone",
-        "scene",
-        "smart_scene",
-        "device",
-        "device_power",
-        "device_software_update",
-        "bridge",
-        "bridge_home",
-        "service_group",
-        "motion",
-        "camera_motion",
-        "temperature",
-        "light_level",
-        "button",
-        "bell_button",
-        "relative_rotary",
-        "contact",
-        "tamper",
-        "grouped_motion",
-        "grouped_light_level",
-        "zigbee_connectivity",
-        "zgp_connectivity",
-        "wifi_connectivity",
-        "zigbee_device_discovery",
-        "entertainment",
-        "entertainment_configuration",
-        "speaker",
-        "behavior_script",
-        "behavior_instance",
-        "geofence_client",
-        "geolocation",
-        "homekit",
-        "matter",
-        "matter_fabric",
-        "convenience_area_motion",
-        "security_area_motion",
-        "motion_area_candidate",
-        "motion_area_configuration",
-        "switch_input_configuration",
-    }
-)
-
-
-AnyHueResource = Annotated[
+_ResourceVariants = (
     Annotated[Light, Tag("light")]
     | Annotated[GroupedLight, Tag("grouped_light")]
     | Annotated[Room, Tag("room")]
@@ -152,6 +95,9 @@ AnyHueResource = Annotated[
     | Annotated[MotionAreaCandidate, Tag("motion_area_candidate")]
     | Annotated[MotionAreaConfiguration, Tag("motion_area_configuration")]
     | Annotated[SwitchInputConfiguration, Tag("switch_input_configuration")]
-    | Annotated[HueResource, Tag("other")],
-    Discriminator(_resource_tag),
+    | Annotated[HueResource, Tag(_FALLBACK_TAG)]
+)
+
+AnyHueResource = Annotated[
+    _ResourceVariants, _resource_discriminator(_ResourceVariants)
 ]
