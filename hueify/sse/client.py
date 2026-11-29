@@ -49,7 +49,7 @@ class EventStream:
             self._policy,
             verify_ssl=verify_ssl,
         )
-        self._task: asyncio.Task[None] | None = None
+        self._task: asyncio.Task[Exception | None] | None = None
         self._last_error: Exception | None = None
         self._connection.on_change(self._clear_error_after_recovery)
 
@@ -78,7 +78,7 @@ class EventStream:
 
     @property
     def last_error(self) -> Exception | None:
-        """The latest connection failure, or ``None`` after recovery."""
+        """The latest failure in the current run, or ``None`` after recovery."""
         return None if self.connected else self._last_error
 
     @overload
@@ -114,16 +114,35 @@ class EventStream:
         """Start listening in the background; calling twice is harmless.
 
         Returns as soon as the stream is supervised. Pass a timeout to wait for
-        the first connection instead and raise when it does not arrive; the
-        stream keeps reconnecting either way.
+        the first connection or a terminal failure. The timeout only bounds
+        the wait, so retryable failures still reconnect in the background.
         """
-        if not self.running:
-            self._task = asyncio.create_task(self._supervise())
+        task = self._task
+        if task is None or task.done():
+            self._last_error = None
+            task = self._task = asyncio.create_task(self._supervise())
             await asyncio.sleep(0)
 
-        if timeout is None or await self.wait_connected(timeout):
+        if timeout is None or self.connected:
             return
-        if self._last_error is not None:
+
+        connected = asyncio.create_task(self.wait_connected())
+        try:
+            done, _ = await asyncio.wait(
+                (connected, task), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            connected.cancel()
+
+        if connected in done and connected.result():
+            return
+        if (
+            task in done
+            and not task.cancelled()
+            and (error := task.result()) is not None
+        ):
+            raise error
+        if self._task is task and self._last_error is not None:
             raise self._last_error
         raise TimeoutError(f"The bridge did not answer within {timeout}s")
 
@@ -149,21 +168,24 @@ class EventStream:
                 self._task = None
         await self._connection.closed()
 
-    async def _supervise(self) -> None:
+    async def _supervise(self) -> Exception | None:
         dispatcher = asyncio.create_task(self._queue.run())
         try:
             await self._reconnect_forever()
         except StreamAuthenticationError as error:
             self._last_error = error
             logger.error("Event stream stopped: %s", error)
+            return error
         except Exception as error:
             self._last_error = error
             logger.exception("Event stream supervisor stopped unexpectedly")
+            return error
         finally:
             dispatcher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await dispatcher
             self._queue.clear()
+        return None
 
     async def _reconnect_forever(self) -> None:
         backoff = Backoff(self._policy)
