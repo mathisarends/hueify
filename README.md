@@ -483,6 +483,11 @@ async with hue.entertainment.stream(area) as stream:
     await asyncio.sleep(2)
 ```
 
+Closing the stream also sends a stop request to the bridge. If release fails,
+`close()` and context manager exit raise the error. Keep the `Hueify` client
+open to retry with `await stream.close()`. Once release is confirmed, repeated
+calls have no effect.
+
 Streaming uses the keyword-only `brightness_fraction` in the range 0–1
 (default 1). REST commands use `brightness` in percent, 0–100. When migrating
 stream or frame code, replace `brightness=0.4` with `brightness_fraction=0.4`.

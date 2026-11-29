@@ -59,19 +59,19 @@ class GroupNamespace[TGroup: Group](
     async def lights(self, group_id: ResourceId) -> list[Light]:
         group = await self.get_one(group_id)
         member_ids = {child.rid for child in group.children}
+        response = await self._lights.list()
+        response.raise_for_errors()
         return [
             light
-            for light in (await self._lights.list()).data
+            for light in response.data
             if light.id in member_ids or light.owner.rid in member_ids
         ]
 
     async def scenes(self, group_id: ResourceId) -> list[Scene]:
         group = await self.get_one(group_id)
-        return [
-            scene
-            for scene in (await self._scenes.list()).data
-            if scene.group.rid == group.id
-        ]
+        response = await self._scenes.list()
+        response.raise_for_errors()
+        return [scene for scene in response.data if scene.group.rid == group.id]
 
     async def grouped_light_id(self, group_id: ResourceId) -> UUID:
         group = await self.get_one(group_id)

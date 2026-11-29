@@ -1,11 +1,13 @@
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Literal, Self, get_args
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
+    Tag,
     ValidationError,
     ValidationInfo,
     model_validator,
@@ -14,6 +16,27 @@ from pydantic import (
 from hueify.errors import BridgeError
 
 _BRIDGE_READ_CONTEXT = {"hueify_bridge_read": True}
+_FALLBACK_TAG = "other"
+
+
+def _resource_discriminator(variants: object) -> Discriminator:
+    """Use the union's declared tags for both bridge payloads and model instances."""
+    tags = frozenset(
+        metadata.tag
+        for variant in get_args(variants)
+        for metadata in get_args(variant)[1:]
+        if isinstance(metadata, Tag)
+    )
+
+    def select_tag(value: object) -> str:
+        kind = (
+            value.get("type")
+            if isinstance(value, dict)
+            else getattr(value, "type", None)
+        )
+        return kind if isinstance(kind, str) and kind in tags else _FALLBACK_TAG
+
+    return Discriminator(select_tag)
 
 
 class HueModel(BaseModel):

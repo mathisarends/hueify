@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from hueify.errors import ResourceNotFoundError
+from hueify.errors import BridgeError, ResourceNotFoundError
 from hueify.http import HttpClient
 from hueify.models import (
     GroupCreate,
@@ -209,6 +209,42 @@ async def test_scenes_are_listed_per_group() -> None:
 
     assert [scene.metadata.name for scene in room_scenes] == ["Focus"]
     assert [scene.metadata.name for scene in zone_scenes] == ["Elsewhere"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "namespace,group_id", [(RoomNamespace, ROOM_ID), (ZoneNamespace, ZONE_ID)]
+)
+@pytest.mark.parametrize(
+    "endpoint,model,data", [("light", Light, LIGHTS), ("scene", Scene, SCENES)]
+)
+@pytest.mark.parametrize("partial", [False, True])
+async def test_member_lookup_raises_on_collection_errors(
+    namespace, group_id, endpoint, model, data, partial
+) -> None:
+    response = HueApiResponse[model].model_validate(
+        {
+            "errors": [{"description": "collection unavailable"}],
+            "data": data if partial else [],
+        }
+    )
+    group = namespace(bridge(**{endpoint: response}))
+    lookup = group.lights if endpoint == "light" else group.scenes
+    with pytest.raises(BridgeError) as caught:
+        await lookup(group_id)
+    assert caught.value.errors == tuple(response.errors)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "namespace,group_id", [(RoomNamespace, ROOM_ID), (ZoneNamespace, ZONE_ID)]
+)
+async def test_empty_member_collections_return_empty_lists(namespace, group_id) -> None:
+    group = namespace(
+        bridge(light=HueApiResponse[Light](), scene=HueApiResponse[Scene]())
+    )
+    assert await group.lights(group_id) == []
+    assert await group.scenes(group_id) == []
 
 
 @pytest.mark.asyncio

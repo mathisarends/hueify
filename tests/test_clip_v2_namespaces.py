@@ -169,21 +169,14 @@ async def test_deletes_use_specification_paths(bridge, kind: str) -> None:
 @pytest.mark.asyncio
 async def test_collection_discovery_parses_mixed_and_future_resources(bridge) -> None:
     hue, requests, responses = bridge
-    responses.append(
-        {
-            "data": [
-                resource_payload("light"),
-                resource_payload("motion"),
-                resource_payload("future_sensor"),
-            ]
-        }
-    )
+    kinds = [*KINDS, "future_sensor"]
+    responses.append({"data": [resource_payload(kind) for kind in kinds]})
     result = await hue.resources.list()
     assert requests[0].url.path == "/clip/v2/resource"
-    assert isinstance(result.data[0], m.Light)
-    assert isinstance(result.data[1], m.Motion)
-    assert type(result.data[2]) is m.HueResource
-    assert result.model_dump(mode="json")["data"][2]["new_firmware_field"] == {
+    assert [resource.type for resource in result.data] == kinds
+    assert all(type(resource) is not m.HueResource for resource in result.data[:-1])
+    assert type(result.data[-1]) is m.HueResource
+    assert result.model_dump(mode="json")["data"][-1]["new_firmware_field"] == {
         "kept": True
     }
 

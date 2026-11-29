@@ -9,16 +9,23 @@ from datetime import UTC, datetime
 from types import TracebackType
 from typing import TYPE_CHECKING, Self
 
+import httpx
+
 from hueify.color import Color
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment.protocol import Frame
 from hueify.entertainment.source import Renderer, Tick, as_renderer
 from hueify.errors import (
+    BridgeError,
     EntertainmentError,
     MissingCredentialsError,
     MissingDependencyError,
 )
-from hueify.models import EntertainmentChannel, EntertainmentConfiguration
+from hueify.models import (
+    EntertainmentChannel,
+    EntertainmentConfiguration,
+    StreamingStatus,
+)
 from hueify.resources.base import ResourceId
 
 if TYPE_CHECKING:
@@ -77,7 +84,7 @@ class EntertainmentStream:
 
     @property
     def area(self) -> EntertainmentConfiguration:
-        if self._area is None:
+        if self._area is None or self._frame is None:
             raise EntertainmentError("The stream is not open")
         return self._area
 
@@ -132,32 +139,30 @@ class EntertainmentStream:
 
         await self._close()
         connection_type = _dtls_connection()
-        self._area = await self._resolve_area()
-        self._frame = Frame(channel.channel_id for channel in self._area.channels)
-
-        area_started = False
+        area = await self._resolve_area()
+        frame = Frame(channel.channel_id for channel in area.channels)
+        response = await self._areas.start(area.id)
         try:
-            response = await self._areas.start(self._area.id)
-            if response.errors:
-                descriptions = "; ".join(error.description for error in response.errors)
-                raise EntertainmentError(
-                    f"Could not start entertainment area: {descriptions}"
-                )
-            area_started = True
+            response.raise_for_errors()
+        except BridgeError as error:
+            raise EntertainmentError(
+                f"Could not start entertainment area: {error}"
+            ) from error
+        self._area = area
+        try:
             self._connection = await connection_type.connect(
                 self._credentials.hue_bridge_ip,
                 self._credentials.hue_app_key,
                 str(self._credentials.hue_client_key),
             )
-        except BaseException:
-            if area_started:
+        except BaseException as error:
+            try:
                 await self._release_area()
-            else:
-                self._area = None
-            self._frame = None
-            self._connection = None
+            except Exception as release_error:
+                error.add_note(f"Could not release entertainment area: {release_error}")
             raise
 
+        self._frame = frame
         self._started_at = datetime.now(UTC)
         self._error = None
         self._frames_sent = 0
@@ -166,6 +171,11 @@ class EntertainmentStream:
         return self
 
     async def close(self) -> None:
+        """Stop sending and release the area, raising if release is unconfirmed.
+
+        Call again to retry a failed release. Once release is confirmed, later
+        calls have no effect.
+        """
         async with self._lifecycle_lock:
             await self._close()
 
@@ -176,8 +186,8 @@ class EntertainmentStream:
             self._connection.close()
             self._connection = None
 
-        await self._release_area()
         self._frame = None
+        await self._release_area()
 
     async def run(self, source: Renderer) -> None:
         """Let ``source`` paint frames until the stream stops."""
@@ -267,12 +277,19 @@ class EntertainmentStream:
     async def _release_area(self) -> None:
         if self._area is None:
             return
-        area = self._area
-        self._area = None
+        area_id = self._area.id
         try:
-            await self._areas.stop(area.id)
-        except Exception as error:
-            logger.debug("Could not stop streaming on the area: %s", error)
+            response = await self._areas.stop(area_id)
+            response.raise_for_errors()
+        except (BridgeError, httpx.HTTPStatusError):
+            # The bridge may have released the area before receiving our stop.
+            # Preserve the stop error if a fresh read cannot confirm that.
+            status = None
+            with contextlib.suppress(Exception):
+                status = (await self._areas.get_one(area_id)).status
+            if status != StreamingStatus.INACTIVE:
+                raise
+        self._area = None
 
 
 def _dtls_connection() -> type[DtlsPskConnection]:

@@ -4,6 +4,7 @@ from typing import Self
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+import httpx
 import pytest
 from conftest import APP_KEY, CLIENT_KEY
 
@@ -13,6 +14,7 @@ from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from hueify.entertainment.source import Tick
 from hueify.entertainment.stream import MAX_RATE, EntertainmentStream
 from hueify.errors import (
+    BridgeError,
     EntertainmentError,
     MissingCredentialsError,
     MissingDependencyError,
@@ -22,6 +24,7 @@ from hueify.models import (
     HueApiError,
     HueApiResponse,
     ResourceIdentifier,
+    StreamingStatus,
 )
 
 AREA_ID = UUID("a1b2c3d4-1111-2222-3333-444455556666")
@@ -102,6 +105,7 @@ def areas() -> AsyncMock:
     namespace = AsyncMock(spec=EntertainmentNamespace)
     namespace.get_one.return_value = make_area()
     namespace.start.return_value = HueApiResponse[ResourceIdentifier]()
+    namespace.stop.return_value = HueApiResponse[ResourceIdentifier]()
     return namespace
 
 
@@ -135,8 +139,12 @@ class TestOpening:
             errors=[HueApiError(description="area is busy")]
         )
         stream = make_stream(areas, credentials)
-        with pytest.raises(EntertainmentError, match="area is busy"):
+        with pytest.raises(
+            EntertainmentError, match="Could not start entertainment area: area is busy"
+        ) as caught:
             await stream.open()
+        assert isinstance(caught.value.__cause__, BridgeError)
+        assert caught.value.__cause__.errors == tuple(areas.start.return_value.errors)
         await stream.close()
         areas.stop.assert_not_awaited()
         assert dtls.connection.connected_to is None
@@ -189,11 +197,13 @@ class TestOpening:
         areas.get_one.assert_awaited_once_with(AREA_ID)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("release_fails", [False, True])
     async def test_gives_the_area_back_when_the_handshake_fails(
         self,
         areas: AsyncMock,
         credentials: HueBridgeCredentials,
         monkeypatch: pytest.MonkeyPatch,
+        release_fails: bool,
     ) -> None:
         class Refusing:
             async def connect(self, *args: object) -> object:
@@ -205,9 +215,14 @@ class TestOpening:
         monkeypatch.setattr(
             "hueify.entertainment.stream._dtls_connection", refusing_connection
         )
+        if release_fails:
+            areas.stop.side_effect = [
+                httpx.ReadError("connection lost"),
+                areas.stop.return_value,
+            ]
 
         stream = make_stream(areas, credentials)
-        with pytest.raises(EntertainmentError, match="no answer"):
+        with pytest.raises(EntertainmentError, match="no answer") as caught:
             await stream.open()
 
         areas.start.assert_awaited_once()
@@ -216,6 +231,12 @@ class TestOpening:
             _ = stream.area
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.frame
+        if release_fails:
+            assert caught.value.__notes__ == [
+                "Could not release entertainment area: connection lost"
+            ]
+            await stream.close()
+            assert areas.stop.await_count == 2
 
     @pytest.mark.asyncio
     async def test_a_rejected_start_leaves_the_stream_closed(
@@ -596,6 +617,60 @@ class TestFailures:
             _ = stream.area
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [StreamingStatus.ACTIVE, None])
+    async def test_rejected_release_raises_and_can_be_retried(
+        self,
+        areas: AsyncMock,
+        credentials: HueBridgeCredentials,
+        dtls: FakeDtls,
+        status: StreamingStatus | None,
+    ) -> None:
+        error = HueApiError(description="stop rejected")
+        areas.stop.side_effect = [
+            HueApiResponse[ResourceIdentifier](errors=[error]),
+            areas.stop.return_value,
+        ]
+        areas.get_one.return_value = make_area().model_copy(update={"status": status})
+        stream = make_stream(areas, credentials)
+        await stream.open()
+
+        with pytest.raises(BridgeError, match="stop rejected") as caught:
+            await stream.close()
+
+        assert caught.value.errors == (error,)
+        areas.get_one.assert_awaited_once_with(AREA_ID)
+        await stream.close()
+        await stream.close()
+        assert areas.stop.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_transport_failure_closes_locally_and_can_retry_release(
+        self,
+        areas: AsyncMock,
+        credentials: HueBridgeCredentials,
+        connection: FakeConnection,
+        dtls: FakeDtls,
+    ) -> None:
+        error = httpx.ReadError("connection lost")
+        areas.stop.side_effect = [error, areas.stop.return_value]
+        stream = make_stream(areas, credentials)
+        await stream.open()
+
+        with pytest.raises(httpx.ReadError) as caught:
+            await stream.close()
+
+        assert caught.value is error
+        assert not stream.sending
+        assert connection.closed
+        with pytest.raises(EntertainmentError, match="not open"):
+            _ = stream.frame
+        with pytest.raises(EntertainmentError, match="not open"):
+            _ = stream.area
+        await stream.close()
+        areas.stop.assert_awaited_with(AREA_ID)
+        assert areas.stop.await_count == 2
+
+    @pytest.mark.asyncio
     async def test_an_area_the_bridge_already_took_away_still_closes(
         self,
         areas: AsyncMock,
@@ -603,12 +678,17 @@ class TestFailures:
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        areas.stop.side_effect = EntertainmentError("not streaming")
+        areas.stop.return_value = HueApiResponse[ResourceIdentifier](
+            errors=[HueApiError(description="not streaming")]
+        )
 
-        async with make_stream(areas, credentials):
+        async with make_stream(areas, credentials) as stream:
             pass
 
         assert connection.closed
+        areas.get_one.assert_awaited_once_with(AREA_ID)
+        await stream.close()
+        areas.stop.assert_awaited_once_with(AREA_ID)
 
     @pytest.mark.asyncio
     async def test_waiting_on_a_stream_that_was_never_opened_returns(
