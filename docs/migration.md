@@ -7,6 +7,37 @@ version. **Unreleased is not a package version.** The tag itself declares
 `0.8.1` in `pyproject.toml`; check the actual installed version and source when
 planning an upgrade. See [CHANGELOG.md](../CHANGELOG.md) for the change list.
 
+### Breaking: CLI removal
+
+Replace `pip install 'hueify[cli]'` with `pip install hueify`. The `hueify`
+command and `hueify.cli` module have been removed. To migrate `hueify setup`,
+call `setup()` from `hueify.onboarding` in Python. It prints the credentials
+to copy to your environment or `.env` file.
+
+Migrate shell commands to calls on the async `Hueify` client. For example,
+replace `hueify light on Desk --brightness 60` with the following script.
+
+```python
+import asyncio
+
+from hueify import Hueify
+
+
+async def main() -> None:
+    async with Hueify() as hue:
+        light = await hue.lights.find_by_name("Desk")
+        response = await hue.lights.turn_on(light.id, brightness=60)
+        if response.errors:
+            raise SystemExit("\n".join(error.description for error in response.errors))
+
+
+asyncio.run(main())
+```
+
+Scripts that used CLI exit codes or output flags should handle exceptions and
+format responses as needed. For JSON, use `response.model_dump_json()`.
+See [setup](../README.md#setup) and the [runnable examples](../examples/).
+
 ### Breaking: create and update payloads
 
 `rooms.create` and `zones.create` now require `GroupCreate`, while
@@ -98,10 +129,9 @@ Duplicate exact names and tied best fuzzy matches now raise
 `AmbiguousResourceError` instead of selecting a resource. Persist and use IDs;
 for scenes, use `await hue.scenes.find_by_name("Focus", group_id=room_id)` to
 scope the lookup. Use `fuzzy=False` if only an exact name is acceptable; it
-does not resolve duplicate exact names. The CLI has `--room`, `--zone` and
-`--no-fuzzy` equivalents.
+does not resolve duplicate exact names.
 
-### Breaking: event handling and CLI failures
+### Breaking: event handling
 
 Event classes are partial read models, no longer subclasses of writable update
 models. Construct an explicit request from the fields you intend to write
@@ -116,16 +146,13 @@ callback, or the two can deadlock. Stopping cancels active handlers and discards
 pending events; callbacks requesting stop should return promptly. See
 [Event stream](../README.md#event-stream) for lifecycle and resync details.
 
-CLI commands now exit unsuccessfully when the bridge returns an error envelope.
-Update scripts that relied on a successful exit despite a bridge error to handle
-the failure. The [CLI documentation](../README.md#cli) lists exit codes.
-
 ### Upgrade checklist for agents
 
 1. Search for `GroupUpdate` / `SceneUpdate` passed to `create`, stream or
    frame `brightness`, and positional brightness arguments; migrate them above.
 2. Audit typed writes, palette construction and event-to-update conversions.
-3. Handle `BridgeError`, ambiguous names, CLI failures and stream failures;
+3. Handle `BridgeError`, ambiguous names and stream failures;
    review event ordering and reconnect callbacks.
-4. Run the consuming project's tests, including bridge mocks and any available
+4. Replace `hueify` shell commands with Python API calls.
+5. Run the consuming project's tests, including bridge mocks and any available
    hardware integration checks.

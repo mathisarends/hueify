@@ -3,7 +3,8 @@
 Needs the optional extra and a client key:
 
     pip install "hueify[entertainment]"
-    hueify setup            # prints HUE_CLIENT_KEY as well
+
+Call `hueify.onboarding.setup()` in Python and set `HUE_CLIENT_KEY` from its output.
 """
 
 import asyncio

@@ -522,8 +522,7 @@ def _alert_error(fragment: bytes) -> EntertainmentError:
         return EntertainmentAuthenticationError(
             f"The bridge rejected the client key: {name}. HUE_CLIENT_KEY has to "
             "come from the same registration as HUE_APP_KEY - the bridge keeps "
-            "one client key per application key, so a key left over from an "
-            "earlier `hueify setup` fails exactly like a wrong one."
+            "one client key per application key."
         )
     return EntertainmentError(f"The bridge ended the DTLS connection: {name}")
 

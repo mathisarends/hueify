@@ -25,7 +25,8 @@ required changes and examples for agents and maintainers.
   delivery, reconnect ordering and shutdown have changed.
 - Entertainment stream startup requires a successful bridge response and DTLS
   handshake; `wait_closed()` retains and raises a sender error after closing.
-- CLI commands return failure exit codes when the bridge reports errors.
+- Removed the `hueify` command, the `cli` install extra, and the `hueify.cli`
+  module. Update scripts to use the Python API.
 
 ### Added
 

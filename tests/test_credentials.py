@@ -237,10 +237,12 @@ class TestCredentialSources:
 
 
 class TestMissingCredentials:
-    def test_load_credentials_points_at_the_setup_command(
+    def test_load_credentials_points_to_the_setup_function(
         self, without_stored_credentials
     ):
-        with pytest.raises(MissingCredentialsError, match="hueify setup"):
+        with pytest.raises(
+            MissingCredentialsError, match=r"hueify\.onboarding\.setup\(\)"
+        ):
             load_credentials()
 
     def test_load_credentials_names_the_variables_to_set(

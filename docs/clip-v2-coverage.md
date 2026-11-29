@@ -262,7 +262,7 @@ The suite checks every pinned resource's collection/item HTTP path and
 operation availability, concrete read types, native error envelopes, exact
 command payloads, creation requirements, invalid-value rejection before
 network access, sparse events, unknown firmware fields and raw null handling.
-Existing CLI, SSE reconnect and entertainment tests remain part of the suite.
+The suite also covers SSE reconnection and entertainment streaming.
 Runnable read/event examples are in examples/resource_inventory.py and
 examples/sensors_and_devices.py.
 
