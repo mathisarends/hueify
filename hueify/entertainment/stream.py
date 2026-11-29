@@ -27,6 +27,7 @@ from hueify.models import (
     StreamingStatus,
 )
 from hueify.resources.base import ResourceId
+from hueify.retry import HandshakePhase, RetryEmitter, RetryEvent
 
 if TYPE_CHECKING:
     from hueify.entertainment.dtls import DtlsPskConnection
@@ -57,6 +58,8 @@ class EntertainmentStream:
         areas: EntertainmentNamespace,
         credentials: HueBridgeCredentials,
         rate: int = DEFAULT_RATE,
+        *,
+        emit_retry: RetryEmitter | None = None,
     ) -> None:
         if not MIN_RATE <= rate <= MAX_RATE:
             raise ValueError(
@@ -70,6 +73,7 @@ class EntertainmentStream:
         self._areas = areas
         self._credentials = credentials
         self._rate = rate
+        self._emit_retry = emit_retry
 
         self._area: EntertainmentConfiguration | None = None
         self._frame: Frame | None = None
@@ -149,11 +153,26 @@ class EntertainmentStream:
                 f"Could not start entertainment area: {error}"
             ) from error
         self._area = area
+
+        def report_retry(phase: HandshakePhase, attempt: int, limit: int) -> None:
+            if self._emit_retry is not None:
+                self._emit_retry(
+                    RetryEvent(
+                        source="entertainment",
+                        phase=phase,
+                        area_id=area.id,
+                        attempt=attempt,
+                        max_retries=limit,
+                        delay=0.0,
+                    )
+                )
+
         try:
             self._connection = await connection_type.connect(
                 self._credentials.hue_bridge_ip,
                 self._credentials.hue_app_key,
                 str(self._credentials.hue_client_key),
+                on_retry=report_retry,
             )
         except BaseException as error:
             try:

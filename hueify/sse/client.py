@@ -12,6 +12,7 @@ import httpx
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
 from hueify.models import HueEvent
+from hueify.retry import RetryEmitter, RetryEvent
 from hueify.sse.bus import EventBus, EventHandler, EventResourceType
 from hueify.sse.connection import ConnectionHandler, ConnectionStatus, StreamConnection
 from hueify.sse.queue import DEFAULT_EVENT_QUEUE_SIZE, EventQueue
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class EventStream:
-    """Self-healing event stream that reconnects until it is stopped.
+    """Self-healing event stream that follows the configured retry policy.
 
     Reconnecting cannot replay what the bridge sent while the connection was
     down, so a handler that keeps its own copy of the bridge state should
@@ -37,8 +38,11 @@ class EventStream:
         *,
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
         verify_ssl: bool | ssl.SSLContext = False,
+        emit_retry: RetryEmitter | None = None,
     ) -> None:
         self._policy = policy or ReconnectPolicy()
+        self._emit_retry = emit_retry
+        self._retries = 0
         self._bus = EventBus()
         self._queue = EventQueue(self._bus, queue_size)
         self._connection = StreamConnection(before_open_notify=self._queue.join)
@@ -171,7 +175,8 @@ class EventStream:
     async def _supervise(self) -> Exception | None:
         dispatcher = asyncio.create_task(self._queue.run())
         try:
-            await self._reconnect_forever()
+            self._last_error = await self._reconnect()
+            return self._last_error
         except StreamAuthenticationError as error:
             self._last_error = error
             logger.error("Event stream stopped: %s", error)
@@ -185,19 +190,35 @@ class EventStream:
             with contextlib.suppress(asyncio.CancelledError):
                 await dispatcher
             self._queue.clear()
-        return None
 
-    async def _reconnect_forever(self) -> None:
+    async def _reconnect(self) -> Exception:
         backoff = Backoff(self._policy)
+        self._retries = 0
+        limit = self._policy.max_retries
 
         while True:
             started = time.monotonic()
             await self._run_connection()
 
+            if limit is not None and self._retries >= limit:
+                logger.info("Event stream stopped after %d retries", limit)
+                return self._last_error or ConnectionError(
+                    f"Event stream disconnected and exhausted its {limit} retries"
+                )
             if time.monotonic() - started >= self._policy.healthy_after:
                 backoff.reset()
 
             delay = backoff.next_delay()
+            self._retries += 1
+            if self._emit_retry is not None:
+                self._emit_retry(
+                    RetryEvent(
+                        source="sse",
+                        attempt=self._retries,
+                        max_retries=limit,
+                        delay=delay,
+                    )
+                )
             logger.info("Reconnecting to the event stream in %.1fs", delay)
             await asyncio.sleep(delay)
 
@@ -219,3 +240,4 @@ class EventStream:
     async def _clear_error_after_recovery(self, status: ConnectionStatus) -> None:
         if status.connected:
             self._last_error = None
+            self._retries = 0

@@ -403,6 +403,32 @@ class TestReconnecting:
         assert [status.connected for status in seen] == [True, False, True, False]
 
     @pytest.mark.asyncio
+    async def test_retry_count_resets_on_recovery_and_auth_failure_emits_no_retry(self):
+        retried = []
+        credentials = HueBridgeCredentials(
+            hue_bridge_ip="127.0.0.1", hue_app_key="a" * 40
+        )
+        events = EventStream(credentials, INSTANT_RETRY, emit_retry=retried.append)
+        attempts = 0
+
+        async def reconnect():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 3:
+                await events._connection.opened()
+            if attempts == 4:
+                raise StreamAuthenticationError("rejected")
+            raise httpx.ConnectError("disconnected")
+
+        with patch.object(events._stream, "run_once", reconnect):
+            await events.start()
+            async with asyncio.timeout(1):
+                await events._task
+            await events.stop()
+        assert [event.attempt for event in retried] == [1, 2, 1]
+        assert all(event.max_retries is None for event in retried)
+
+    @pytest.mark.asyncio
     async def test_keeps_the_last_error_for_diagnostics(self) -> None:
         events = make_events(INSTANT_RETRY)
         failed = asyncio.Event()

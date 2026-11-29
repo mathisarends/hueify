@@ -408,10 +408,40 @@ requesting shutdown and may be cancelled at their next await.
 
 ### Reconnects
 
-Bridges reboot, get new IPs and drop connections; the stream reconnects on its
-own with an exponential, jittered backoff until you stop it. It gives up on one
-thing only: an application key the bridge rejects, because retrying cannot fix
-that. Configure the timing with `Hueify(reconnect=ReconnectPolicy(...))`.
+The SSE stream reconnects with exponential, jittered backoff. By default it
+keeps retrying until it connects, you stop it, or the bridge rejects the key.
+Set `ReconnectPolicy(max_retries=3)` to allow three retries per outage.
+Zero disables automatic reconnects. Opening an SSE connection or explicitly
+restarting the stream resets the retry count.
+
+Use the same async handler for SSE and entertainment retries. `StreamEvent.RETRY`
+is a local notification. Resource subscriptions, including the wildcard, only
+receive bridge events.
+
+```python
+import logging
+from hueify import Hueify, ReconnectPolicy, RetryEvent, StreamEvent
+
+logger = logging.getLogger(__name__)
+hue = Hueify(reconnect=ReconnectPolicy(max_retries=3))
+
+@hue.on(StreamEvent.RETRY)
+async def report_retry(event: RetryEvent) -> None:
+    logger.info("%s", event)
+
+# To unsubscribe later: hue.off(StreamEvent.RETRY, report_retry)
+```
+
+For example, this logs `SSE: retrying 1/3 in 4.2s` or
+`Entertainment: retrying 2/3 now (server_hello)`. The client schedules
+handlers on the event loop so awaiting I/O in a handler lets retries proceed.
+Calling `hue.close()` cancels outstanding retry handlers.
+
+`attempt` starts at one on the first retry. For SSE, `delay` is the scheduled
+backoff in seconds and `max_retries=None` means unlimited. Entertainment
+handshakes retry immediately after a response timeout, so `delay` is zero.
+Their retry count applies to the current `phase` (`cookie`, `server_hello`,
+or `server_finished`) and `area_id` identifies the entertainment area.
 
 What a reconnect cannot do is replay what happened while the connection was
 down. The stream resumes with `Last-Event-ID`, so the bridge closes brief gaps
@@ -438,7 +468,7 @@ async def on_connection(status: ConnectionStatus) -> None:
 `await hue.start_stream(timeout=5)` to wait for the first connection. A rejected
 application key stops the stream and raises `StreamAuthenticationError`
 immediately. On timeout, the call raises the latest connection error or
-`TimeoutError` while the stream keeps reconnecting. To wait for a reconnection, use
+`TimeoutError` while any remaining retries continue in the background. To wait for a reconnection, use
 `await hue.events.wait_connected(timeout=5)`, which returns `False` on timeout.
 These waits report the open transport; they do not wait for queued handlers or
 the recovery callbacks to finish. A queued handler can therefore wait for the

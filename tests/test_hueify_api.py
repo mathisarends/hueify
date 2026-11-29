@@ -5,7 +5,14 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from hueify import ConnectionStatus, EventStream, Hueify
+from hueify import (
+    ConnectionStatus,
+    EventStream,
+    Hueify,
+    ReconnectPolicy,
+    RetryEvent,
+    StreamEvent,
+)
 from hueify.models import LightEvent, ResourceType
 from hueify.resources import (
     GroupedLightNamespace,
@@ -17,6 +24,94 @@ from hueify.resources import (
 
 VALID_IP = "192.168.1.100"
 VALID_APP_KEY = "a" * 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, 3])
+async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> None:
+    policy = ReconnectPolicy(
+        initial_backoff=0.001, max_backoff=0.001, max_retries=limit
+    )
+    async with Hueify(VALID_IP, VALID_APP_KEY, reconnect=policy) as hue:
+        seen: list[RetryEvent] = []
+        wildcard = AsyncMock()
+        hue.on("*", wildcard)
+
+        @hue.on(StreamEvent.RETRY)
+        async def broken_handler(event: RetryEvent) -> None:
+            raise ValueError("observer failed")
+
+        @hue.on(StreamEvent.RETRY)
+        async def record(event: RetryEvent) -> None:
+            seen.append(event)
+
+        with (
+            patch.object(
+                hue.events._stream,
+                "run_once",
+                side_effect=httpx.ConnectError("offline"),
+            ) as connect,
+            patch("hueify.sse.retry.random.uniform", return_value=0),
+        ):
+            async with asyncio.timeout(1):
+                with pytest.raises(httpx.ConnectError, match="offline"):
+                    await hue.start_stream(timeout=10)
+            assert connect.await_count == limit + 1
+            assert seen == [
+                RetryEvent(source="sse", attempt=i, max_retries=limit, delay=0.0005)
+                for i in range(1, limit + 1)
+            ]
+            hue.off(StreamEvent.RETRY, record)
+            hue.off(StreamEvent.RETRY, broken_handler)
+            await hue.start_stream()
+            async with asyncio.timeout(1):
+                await hue.events._task
+            assert len(seen) == limit
+            assert connect.await_count == 2 * (limit + 1)
+            wildcard.assert_not_awaited()
+
+
+def test_retry_event_log_message():
+    assert str(RetryEvent(source="sse", attempt=1, max_retries=3, delay=4.2)) == (
+        "SSE: retrying 1/3 in 4.2s"
+    )
+    assert str(RetryEvent(source="sse", attempt=4, max_retries=None, delay=12.34)) == (
+        "SSE: retrying 4 in 12.3s"
+    )
+    assert str(
+        RetryEvent(
+            source="entertainment",
+            attempt=2,
+            max_retries=3,
+            delay=0,
+            phase="server_hello",
+        )
+    ) == ("Entertainment: retrying 2/3 now (server_hello)")
+
+
+@pytest.mark.asyncio
+async def test_suspended_retry_handler_allows_reconnect_and_is_cancelled_on_close():
+    policy = ReconnectPolicy(initial_backoff=0.001, max_retries=1)
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def observer(event: RetryEvent) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async with Hueify(VALID_IP, VALID_APP_KEY, reconnect=policy) as hue:
+        assert hue.on(StreamEvent.RETRY, observer) is observer
+        with patch.object(
+            hue.events._stream, "run_once", side_effect=httpx.ConnectError("offline")
+        ) as connect:
+            async with asyncio.timeout(1):
+                with pytest.raises(httpx.ConnectError):
+                    await hue.start_stream(timeout=10)
+                await started.wait()
+                assert connect.await_count == 2
+    assert cancelled.is_set()
 
 
 @pytest.mark.asyncio

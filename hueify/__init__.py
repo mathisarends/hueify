@@ -77,6 +77,7 @@ from hueify.resources import (
     UpdateNamespace,
     ZoneNamespace,
 )
+from hueify.retry import RetryEvent, StreamEvent
 from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy
 
 __all__ = [
@@ -130,6 +131,7 @@ __all__ = [
     "ResourceRegistry",
     "ResourceType",
     "ResourceUpdate",
+    "RetryEvent",
     "Room",
     "RoomNamespace",
     "Scene",
@@ -147,6 +149,7 @@ __all__ = [
     "SmartSceneTimeslot",
     "SmartSceneUpdate",
     "StreamAuthenticationError",
+    "StreamEvent",
     "StreamingStatus",
     "Temperature",
     "Tick",

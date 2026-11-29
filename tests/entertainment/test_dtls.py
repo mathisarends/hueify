@@ -265,14 +265,19 @@ class TestHandshake:
         self, impatient_handshake: None
     ) -> None:
         bridge, port = await FakeBridge.listening(finished_to_drop=100)
+        retried = MagicMock()
         try:
             async with asyncio.timeout(3):
                 with pytest.raises(
                     EntertainmentError, match="Finished message after 3 attempts"
                 ):
                     await DtlsPskConnection.connect(
-                        "127.0.0.1", APP_KEY, CLIENT_KEY, port
+                        "127.0.0.1", APP_KEY, CLIENT_KEY, port, on_retry=retried
                     )
+            assert [call.args for call in retried.call_args_list] == [
+                ("server_finished", 1, 2),
+                ("server_finished", 2, 2),
+            ]
             assert bridge.finished_sent == 3
             assert bridge.frames == []
         finally:

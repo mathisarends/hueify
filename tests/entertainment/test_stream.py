@@ -1,14 +1,17 @@
 import asyncio
 import sys
+from functools import partial
 from typing import Self
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
 import pytest
-from conftest import APP_KEY, CLIENT_KEY
+from conftest import APP_KEY, CLIENT_KEY, FakeBridge
 
+from hueify import Hueify, RetryEvent, StreamEvent
 from hueify.credentials import HueBridgeCredentials
+from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.namespace import EntertainmentNamespace
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from hueify.entertainment.source import Tick
@@ -81,7 +84,7 @@ class FakeDtls:
         self.connection = connection
 
     async def connect(
-        self, host: str, identity: str, client_key: str
+        self, host: str, identity: str, client_key: str, *, on_retry
     ) -> FakeConnection:
         self.connection.connected_to = (host, identity, client_key)
         return self.connection
@@ -131,6 +134,40 @@ def make_stream(
 
 
 class TestOpening:
+    @pytest.mark.asyncio
+    async def test_client_emits_retries_for_each_handshake_phase(
+        self, impatient_handshake, monkeypatch
+    ) -> None:
+        bridge, port = await FakeBridge.listening(hellos_to_drop=1, finished_to_drop=1)
+        monkeypatch.setattr(
+            DtlsPskConnection, "connect", partial(DtlsPskConnection.connect, port=port)
+        )
+        rest = httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"errors": [], "data": []})
+        )
+        try:
+            async with Hueify("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
+                seen: list[RetryEvent] = []
+
+                @hue.on(StreamEvent.RETRY)
+                async def record(event: RetryEvent) -> None:
+                    seen.append(event)
+
+                async with asyncio.timeout(3), hue.entertainment.stream(make_area()):
+                    assert seen == [
+                        RetryEvent(
+                            source="entertainment",
+                            attempt=1,
+                            max_retries=2,
+                            delay=0.0,
+                            phase=phase,
+                            area_id=AREA_ID,
+                        )
+                        for phase in ("server_hello", "server_finished")
+                    ]
+        finally:
+            bridge.close()
+
     @pytest.mark.asyncio
     async def test_bridge_error_response_does_not_connect_or_stop(
         self, areas: AsyncMock, credentials: HueBridgeCredentials, dtls: FakeDtls
@@ -206,7 +243,7 @@ class TestOpening:
         release_fails: bool,
     ) -> None:
         class Refusing:
-            async def connect(self, *args: object) -> object:
+            async def connect(self, *args: object, **kwargs: object) -> object:
                 raise EntertainmentError("no answer")
 
         def refusing_connection() -> Refusing:
@@ -521,7 +558,7 @@ class TestFailures:
     ):
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def connect(*args):
+        async def connect(*args, **kwargs):
             entered.set()
             await release.wait()
             return connection
