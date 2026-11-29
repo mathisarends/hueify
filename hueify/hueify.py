@@ -51,7 +51,8 @@ class Hueify:
 
     Subscribing to events and starting the stream read better on the client
     itself, so those delegate to ``hue.events``, which owns the connection and
-    reports its state.
+    reports its state. ``verify_ssl`` controls TLS certificate verification for
+    both REST requests and the event stream.
     """
 
     def __init__(
@@ -68,7 +69,10 @@ class Hueify:
     ) -> None:
         self._credentials = load_credentials(bridge_ip, app_key, client_key)
         self.events = EventStream(
-            self._credentials, reconnect, queue_size=event_queue_size
+            self._credentials,
+            reconnect,
+            queue_size=event_queue_size,
+            verify_ssl=verify_ssl,
         )
         self._http_client = HttpClient(
             self._credentials,
