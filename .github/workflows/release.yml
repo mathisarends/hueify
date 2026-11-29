@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release source and version
+    if: github.repository == 'mathisarends/hueify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit on main and a matching version tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          expected = f"v{project['version']}"
+          if os.environ["GITHUB_EVENT_NAME"] == "release":
+              if os.environ["RELEASE_TAG"] != expected or os.environ["GITHUB_REF"] != f"refs/tags/{expected}":
+                  raise SystemExit(f"Release tag and ref must match {expected}.")
+          elif os.environ["GITHUB_REF"] != "refs/heads/main":
+              raise SystemExit("Run release validation from main.")
+          print(f"Validated {project['name']} {project['version']}.")
+          PY
+
+  checks:
+    name: Release checks
+    needs: validate
+    uses: ./.github/workflows/ci.yaml
+
+  build:
+    name: Build and verify distributions
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.6"
+          python-version: "3.13"
+      - name: Build wheel and source archive
+        run: uv build --no-sources
+      - name: Import the installed wheel outside the checkout
+        run: >-
+          uv run --no-project --directory "$RUNNER_TEMP"
+          --with "$GITHUB_WORKSPACE/dist/"*.whl
+          python -I -c 'from hueify import Hueify'
+      - name: Validate package metadata and description
+        run: uvx twine@7.0.0 check --strict dist/*
+      - name: Record distribution hashes
+        working-directory: dist
+        run: sha256sum * > ../SHA256SUMS
+      - name: Save verified distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save distribution hashes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-hashes
+          path: SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish to PyPI
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/hueify/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Publish with Trusted Publishing and attestations
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          attestations: true
+          print-hash: true
+
+  release-assets:
+    name: Attach distributions to the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download published distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Download distribution hashes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-hashes
+      - name: Verify hashes and attach the same artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          (cd dist && sha256sum --check ../SHA256SUMS)
+          gh release upload "$RELEASE_TAG" dist/* SHA256SUMS --clobber
