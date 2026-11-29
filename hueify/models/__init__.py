@@ -141,6 +141,7 @@ from hueify.models.lighting import (
 )
 from hueify.models.resources import AnyHueResource
 from hueify.models.services import (
+    BehaviorDependee,
     BehaviorInstance,
     BehaviorInstanceUpdate,
     BehaviorScript,
@@ -238,6 +239,7 @@ __all__ = [
     "AlertState",
     "AnyHueEvent",
     "AnyHueResource",
+    "BehaviorDependee",
     "BehaviorInstance",
     "BehaviorInstanceEvent",
     "BehaviorInstanceUpdate",

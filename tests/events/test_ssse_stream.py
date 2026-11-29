@@ -12,6 +12,7 @@ from httpx_sse import SSEError
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
 from hueify.models import (
+    BehaviorInstanceEvent,
     GroupedLightEvent,
     HueEvent,
     LightEvent,
@@ -148,6 +149,31 @@ class TestHandleSse:
         assert str(changed.id) == raw["id"]
         assert future.operation == "update"
         assert future.creationtime is None
+
+    @pytest.mark.asyncio
+    async def test_partial_behavior_instance_event_accepts_nested_dependee(
+        self,
+    ) -> None:
+        stream, bus, _ = make_stream()
+        rid = uuid4()
+        event = {
+            "type": "behavior_instance",
+            "id": str(uuid4()),
+            "dependees": [
+                {"level": "critical", "target": {"rid": str(rid), "rtype": "device"}}
+            ],
+        }
+
+        await stream._handle_sse(make_sse([{"type": "update", "data": [event]}]))
+
+        bus.dispatch.assert_awaited_once()
+        dispatched = bus.dispatch.await_args.args[0]
+        assert isinstance(dispatched, BehaviorInstanceEvent)
+        (dependee,) = dispatched.dependees
+        assert dependee.rid == rid
+        assert dependee.rtype == "device"
+        assert dependee.level == "critical"
+        assert dispatched.enabled is None
 
     @pytest.mark.asyncio
     async def test_future_types_and_invalid_events_do_not_hide_valid_siblings(
