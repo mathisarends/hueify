@@ -110,8 +110,8 @@ def load_credentials(
 
 _MISSING_CREDENTIALS_MESSAGE = (
     "No Hue bridge credentials found.\n"
-    "Run `hueify setup` to discover your bridge and register an application "
-    "key, then set HUE_BRIDGE_IP and HUE_APP_KEY in your environment or a "
-    ".env file.\n"
+    "Call `hueify.onboarding.setup()` to discover your bridge and register "
+    "an application key, then set HUE_BRIDGE_IP and HUE_APP_KEY in your "
+    "environment or a .env file.\n"
     "You can also pass bridge_ip and app_key to Hueify() directly."
 )

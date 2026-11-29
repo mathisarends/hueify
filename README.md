@@ -20,7 +20,6 @@ pip install hueify
 ```
 
 - [Setup](#setup)
-- [CLI](#cli)
 - [Quickstart](#quickstart)
 - [Commands](#commands)
   - [Colors](#colors)
@@ -34,33 +33,27 @@ pip install hueify
 
 ## Setup
 
-A bridge IP and an application key are needed. `hueify setup` discovers the
-bridge, waits for the link button and prints them:
+A bridge IP and an application key are needed. Run the interactive setup in
+Python and press the bridge's link button when prompted.
 
-```bash
-$ hueify setup
-...
-Setup complete. Hueify reads these values:
+```python
+from hueify.onboarding import setup
 
-  HUE_BRIDGE_IP=192.168.1.10
-  HUE_APP_KEY=Xf3k…
-  HUE_CLIENT_KEY=a1b2…
+credentials = setup()
 ```
 
-Put them into your environment or a `.env` file and `Hueify()` picks them up.
-The client key is only needed for [entertainment streaming](#entertainment-streaming),
-and the bridge hands it out while registering - never again afterwards.
+Set the printed `HUE_BRIDGE_IP` and `HUE_APP_KEY` in your environment or a
+`.env` file for `Hueify()` to read. For [entertainment streaming](#entertainment-streaming),
+also set the `HUE_CLIENT_KEY` issued during registration.
 
 The individual steps are available too, and return their result:
 
 ```python
-from hueify.onboarding import discover_bridges, register_app_key, setup
+from hueify.onboarding import discover_bridges, register_app_key
 
 bridges = await discover_bridges()
 app = await register_app_key(bridges[0].internalipaddress)
 app.app_key, app.client_key
-
-credentials = setup()  # the interactive flow, as HueBridgeCredentials
 ```
 
 Constructor arguments win over the environment:
@@ -85,54 +78,6 @@ with self-signed certificates. Pass an `httpx.AsyncBaseTransport` through
 `transport=` for custom networking or a `httpx.MockTransport` for tests.
 Closing Hueify closes this REST transport. Event-stream timing and reconnection
 are configured separately through `ReconnectPolicy`.
-
-## CLI
-
-The Python library has no command-line dependency. Install the optional CLI
-extra when you want the `hueify` command:
-
-```bash
-pip install "hueify[cli]"
-```
-
-The CLI follows a predictable command shape: resource type first, action
-second, then a UUID or a resource name. Names use the same exact-then-fuzzy
-resolution as the Python API.
-
-```bash
-hueify setup
-hueify light list
-hueify light on "Desk" --brightness 60 --transition 0.3
-hueify room off Office
-hueify zone color Garden "#ff8800"
-hueify scene activate "Movie time" --dynamic
-hueify scene activate Relax --room Office --no-fuzzy
-hueify entertainment start TV
-```
-
-| Group | Commands |
-| --- | --- |
-| `light`, `room`, `zone` | `list`, `on`, `off`, `toggle`, `brightness`, `color`, `temperature`, `identify` |
-| `scene` | `list`, `activate` |
-| `entertainment` | `list`, `start`, `stop` |
-
-Every command reads `HUE_BRIDGE_IP`, `HUE_APP_KEY`, and, where needed,
-`HUE_CLIENT_KEY` from the environment or `.env`; keys are deliberately not CLI
-flags. Results always go to stdout; errors go to stderr.
-
-Three global output modes make the CLI useful both interactively and in
-scripts:
-
-```bash
-hueify light list                 # human table
-hueify --plain light list         # id<TAB>name<TAB>state
-hueify light list --json | jq .   # compact id/name/state objects
-```
-
-The global output flags may appear before or after a subcommand. `--json` and
-`--plain` are mutually exclusive. Use `--no-color` for plain CI logs. Exit codes
-are `0` for success, `1` for Hueify failures, `2` for invalid usage or values,
-`3` for missing or invalid credentials, and `4` for network failures.
 
 ## Quickstart
 
@@ -248,9 +193,8 @@ spot the typo.
 
 Names shared by several resources raise `AmbiguousResourceError` with the
 candidate IDs. The same applies to tied fuzzy matches. Pass `fuzzy=False` to
-`find_by_name` for exact names only, or use the global CLI flag `--no-fuzzy`.
-Scene lookups accept `group_id=room.id` (or a zone ID); CLI activation accepts
-`--room NAME_OR_UUID` or `--zone NAME_OR_UUID`.
+`find_by_name` for exact names only. Scene lookups accept `group_id=room.id` or
+a zone ID.
 
 The envelope-returning reads stay available for callers that want the errors
 alongside the data:

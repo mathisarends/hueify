@@ -1,8 +1,8 @@
 # Examples
 
-One file per use case. Each script runs standalone once `hueify.onboarding.setup()`
-has stored a bridge IP and application key, and each one starts with the resource
-names it expects - adjust them to names from your own Hue app.
+One file per use case. Each script runs standalone after you configure your
+[bridge credentials](../README.md#setup). Adjust the resource names at the top
+of each script to match your Hue app.
 
 | File | Use case |
 | --- | --- |

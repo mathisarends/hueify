@@ -140,5 +140,7 @@ class TestOpeningAStream:
             HUE_BRIDGE_IP="192.168.1.10", HUE_APP_KEY="a" * 40
         )
 
-        with pytest.raises(MissingCredentialsError, match="hueify setup"):
+        with pytest.raises(
+            MissingCredentialsError, match=r"hueify\.onboarding\.setup\(\)"
+        ):
             EntertainmentNamespace(client, without_key).stream(area())

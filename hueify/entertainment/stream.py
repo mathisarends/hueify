@@ -289,7 +289,7 @@ def _dtls_connection() -> type[DtlsPskConnection]:
 _MISSING_CLIENT_KEY_MESSAGE = (
     "No Hue client key found, and entertainment streaming cannot work without "
     "one.\n"
-    "The bridge only hands it out while registering an application, so run "
-    "`hueify setup` again and set HUE_CLIENT_KEY from its output, or pass "
+    "The bridge only hands it out while registering an application. Call "
+    "`hueify.onboarding.setup()` and set HUE_CLIENT_KEY from its output, or pass "
     "client_key to Hueify() directly."
 )
