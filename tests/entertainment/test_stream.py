@@ -9,7 +9,7 @@ import httpx
 import pytest
 from conftest import APP_KEY, CLIENT_KEY, FakeBridge
 
-from hueify import Hueify, RetryEvent
+from hueify import Hueify, RetryEvent, StreamEvent
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.namespace import EntertainmentNamespace
@@ -148,7 +148,11 @@ class TestOpening:
         try:
             async with Hueify("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
                 seen: list[RetryEvent] = []
-                hue.on_retry(seen.append)
+
+                @hue.on(StreamEvent.RETRY)
+                async def record(event: RetryEvent) -> None:
+                    seen.append(event)
+
                 async with asyncio.timeout(3), hue.entertainment.stream(make_area()):
                     assert seen == [
                         RetryEvent(

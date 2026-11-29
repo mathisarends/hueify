@@ -12,7 +12,7 @@ import httpx
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
 from hueify.models import HueEvent
-from hueify.retry import RetryEvent, RetryHandler
+from hueify.retry import RetryEmitter, RetryEvent
 from hueify.sse.bus import EventBus, EventHandler, EventResourceType
 from hueify.sse.connection import ConnectionHandler, ConnectionStatus, StreamConnection
 from hueify.sse.queue import DEFAULT_EVENT_QUEUE_SIZE, EventQueue
@@ -38,10 +38,10 @@ class EventStream:
         *,
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
         verify_ssl: bool | ssl.SSLContext = False,
-        on_retry: RetryHandler | None = None,
+        emit_retry: RetryEmitter | None = None,
     ) -> None:
         self._policy = policy or ReconnectPolicy()
-        self._on_retry = on_retry
+        self._emit_retry = emit_retry
         self._retries = 0
         self._bus = EventBus()
         self._queue = EventQueue(self._bus, queue_size)
@@ -210,8 +210,8 @@ class EventStream:
 
             delay = backoff.next_delay()
             self._retries += 1
-            if self._on_retry is not None:
-                self._on_retry(
+            if self._emit_retry is not None:
+                self._emit_retry(
                     RetryEvent(
                         source="sse",
                         attempt=self._retries,

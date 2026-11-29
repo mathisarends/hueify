@@ -1,9 +1,7 @@
-import logging
 import ssl
 from collections.abc import Callable
-from inspect import iscoroutinefunction
 from types import TracebackType
-from typing import Self, overload
+from typing import Self, cast, overload
 
 import httpx
 from pydantic import TypeAdapter
@@ -33,7 +31,7 @@ from hueify.resources import (
     ZigbeeDeviceDiscoveryNamespace,
     ZoneNamespace,
 )
-from hueify.retry import RetryEvent, RetryHandler
+from hueify.retry import RetryHandler, RetrySubscriptions, StreamEvent
 from hueify.sse import (
     ConnectionHandler,
     EventHandler,
@@ -42,8 +40,6 @@ from hueify.sse import (
     ReconnectPolicy,
 )
 from hueify.sse.queue import DEFAULT_EVENT_QUEUE_SIZE
-
-logger = logging.getLogger(__name__)
 
 
 class Hueify:
@@ -73,13 +69,13 @@ class Hueify:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._credentials = load_credentials(bridge_ip, app_key, client_key)
-        self._retry_handlers: list[RetryHandler] = []
+        self._retries = RetrySubscriptions()
         self.events = EventStream(
             self._credentials,
             reconnect,
             queue_size=event_queue_size,
             verify_ssl=verify_ssl,
-            on_retry=self._emit_retry,
+            emit_retry=self._retries.emit,
         )
         self._http_client = HttpClient(
             self._credentials,
@@ -93,7 +89,7 @@ class Hueify:
         self.zones = ZoneNamespace(self._http_client)
         self.scenes = SceneNamespace(self._http_client)
         self.entertainment = EntertainmentNamespace(
-            self._http_client, self._credentials, on_retry=self._emit_retry
+            self._http_client, self._credentials, emit_retry=self._retries.emit
         )
         self.smart_scenes = SmartSceneNamespace(self._http_client)
         self.devices = DeviceNamespace(self._http_client)
@@ -222,6 +218,14 @@ class Hueify:
         return self
 
     @overload
+    def on(self, resource_type: StreamEvent, handler: RetryHandler) -> RetryHandler: ...
+
+    @overload
+    def on(
+        self, resource_type: StreamEvent, handler: None = None
+    ) -> Callable[[RetryHandler], RetryHandler]: ...
+
+    @overload
     def on[T: HueEvent](
         self, resource_type: EventResourceType, handler: EventHandler[T]
     ) -> EventHandler[T]: ...
@@ -233,39 +237,43 @@ class Hueify:
 
     def on[T: HueEvent](
         self,
-        resource_type: EventResourceType,
-        handler: EventHandler[T] | None = None,
-    ) -> EventHandler[T] | Callable[[EventHandler[T]], EventHandler[T]]:
-        return self.events.on(resource_type, handler)
+        resource_type: EventResourceType | StreamEvent,
+        handler: EventHandler[T] | RetryHandler | None = None,
+    ) -> (
+        EventHandler[T]
+        | RetryHandler
+        | Callable[[EventHandler[T]], EventHandler[T]]
+        | Callable[[RetryHandler], RetryHandler]
+    ):
+        if resource_type is StreamEvent.RETRY:
+            if handler is None:
+                return self._retries.subscribe
+            return self._retries.subscribe(cast(RetryHandler, handler))
+        return self.events.on(resource_type, cast(EventHandler[T] | None, handler))
 
+    @overload
+    def off(self, resource_type: StreamEvent, handler: RetryHandler) -> None: ...
+
+    @overload
     def off[T: HueEvent](
         self, resource_type: EventResourceType, handler: EventHandler[T]
+    ) -> None: ...
+
+    def off[T: HueEvent](
+        self,
+        resource_type: EventResourceType | StreamEvent,
+        handler: EventHandler[T] | RetryHandler,
     ) -> None:
-        self.events.off(resource_type, handler)
+        if resource_type is StreamEvent.RETRY:
+            self._retries.unsubscribe(cast(RetryHandler, handler))
+        else:
+            self.events.off(resource_type, cast(EventHandler[T], handler))
 
     def on_connection_change(self, handler: ConnectionHandler) -> ConnectionHandler:
         return self.events.on_connection_change(handler)
 
     def off_connection_change(self, handler: ConnectionHandler) -> None:
         self.events.off_connection_change(handler)
-
-    def on_retry(self, handler: RetryHandler) -> RetryHandler:
-        """Subscribe a synchronous callback to SSE and entertainment retries."""
-        if iscoroutinefunction(handler) or iscoroutinefunction(handler.__call__):
-            raise TypeError("on_retry expects a synchronous callback")
-        self._retry_handlers.append(handler)
-        return handler
-
-    def off_retry(self, handler: RetryHandler) -> None:
-        if handler in self._retry_handlers:
-            self._retry_handlers.remove(handler)
-
-    def _emit_retry(self, event: RetryEvent) -> None:
-        for handler in tuple(self._retry_handlers):
-            try:
-                handler(event)
-            except Exception:
-                logger.exception("Retry handler failed")
 
     async def start_stream(self, timeout: float | None = None) -> None:
         """Start receiving events in the background; calling twice is harmless.
@@ -289,4 +297,5 @@ class Hueify:
 
     async def close(self) -> None:
         await self.events.stop()
+        await self._retries.close()
         await self._http_client.close()

@@ -27,7 +27,7 @@ from hueify.models import (
     StreamingStatus,
 )
 from hueify.resources.base import ResourceId
-from hueify.retry import HandshakePhase, RetryEvent, RetryHandler
+from hueify.retry import HandshakePhase, RetryEmitter, RetryEvent
 
 if TYPE_CHECKING:
     from hueify.entertainment.dtls import DtlsPskConnection
@@ -59,7 +59,7 @@ class EntertainmentStream:
         credentials: HueBridgeCredentials,
         rate: int = DEFAULT_RATE,
         *,
-        on_retry: RetryHandler | None = None,
+        emit_retry: RetryEmitter | None = None,
     ) -> None:
         if not MIN_RATE <= rate <= MAX_RATE:
             raise ValueError(
@@ -73,7 +73,7 @@ class EntertainmentStream:
         self._areas = areas
         self._credentials = credentials
         self._rate = rate
-        self._on_retry = on_retry
+        self._emit_retry = emit_retry
 
         self._area: EntertainmentConfiguration | None = None
         self._frame: Frame | None = None
@@ -155,8 +155,8 @@ class EntertainmentStream:
         self._area = area
 
         def report_retry(phase: HandshakePhase, attempt: int, limit: int) -> None:
-            if self._on_retry is not None:
-                self._on_retry(
+            if self._emit_retry is not None:
+                self._emit_retry(
                     RetryEvent(
                         source="entertainment",
                         phase=phase,

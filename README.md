@@ -414,23 +414,28 @@ Set `ReconnectPolicy(max_retries=3)` to allow three retries per outage.
 Zero disables automatic reconnects. Opening an SSE connection or explicitly
 restarting the stream resets the retry count.
 
-Subscribe to retries from both the SSE stream and entertainment handshakes on
-the same client. The synchronous callback runs on the event loop, so keep it
-short or forward the event to an asyncio queue with `queue.put_nowait(event)`.
+Use the same async handler for SSE and entertainment retries. `StreamEvent.RETRY`
+is a local notification. Resource subscriptions, including the wildcard, only
+receive bridge events.
 
 ```python
-from hueify import Hueify, ReconnectPolicy, RetryEvent
+import logging
+from hueify import Hueify, ReconnectPolicy, RetryEvent, StreamEvent
 
+logger = logging.getLogger(__name__)
 hue = Hueify(reconnect=ReconnectPolicy(max_retries=3))
 
-@hue.on_retry
-def report_retry(event: RetryEvent) -> None:
-    limit = f"/{event.max_retries}" if event.max_retries is not None else ""
-    print(f"{event.source}: retrying {event.attempt}{limit} in {event.delay:.1f}s")
+@hue.on(StreamEvent.RETRY)
+async def report_retry(event: RetryEvent) -> None:
+    logger.info("%s", event)
 
-# Remove the subscription when finished with it.
-# hue.off_retry(report_retry)
+# To unsubscribe later: hue.off(StreamEvent.RETRY, report_retry)
 ```
+
+For example, this logs `SSE: retrying 1/3 in 4.2s` or
+`Entertainment: retrying 2/3 now (server_hello)`. The client schedules
+handlers on the event loop so awaiting I/O in a handler lets retries proceed.
+Calling `hue.close()` cancels outstanding retry handlers.
 
 `attempt` starts at one on the first retry. For SSE, `delay` is the scheduled
 backoff in seconds and `max_retries=None` means unlimited. Entertainment

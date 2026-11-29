@@ -408,7 +408,7 @@ class TestReconnecting:
         credentials = HueBridgeCredentials(
             hue_bridge_ip="127.0.0.1", hue_app_key="a" * 40
         )
-        events = EventStream(credentials, INSTANT_RETRY, on_retry=retried.append)
+        events = EventStream(credentials, INSTANT_RETRY, emit_retry=retried.append)
         attempts = 0
 
         async def reconnect():
