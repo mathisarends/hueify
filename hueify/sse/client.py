@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import ssl
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -25,7 +26,8 @@ class EventStream:
 
     Reconnecting cannot replay what the bridge sent while the connection was
     down, so a handler that keeps its own copy of the bridge state should
-    re-read that state whenever the connection comes back.
+    re-read that state whenever the connection comes back. ``verify_ssl``
+    accepts a boolean or an SSL context for all connection attempts.
     """
 
     def __init__(
@@ -34,13 +36,18 @@ class EventStream:
         policy: ReconnectPolicy | None = None,
         *,
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
+        verify_ssl: bool | ssl.SSLContext = False,
     ) -> None:
         self._policy = policy or ReconnectPolicy()
         self._bus = EventBus()
         self._queue = EventQueue(self._bus, queue_size)
         self._connection = StreamConnection(before_open_notify=self._queue.join)
         self._stream = ServerSentEventStream(
-            credentials, self._queue, self._connection, self._policy
+            credentials,
+            self._queue,
+            self._connection,
+            self._policy,
+            verify_ssl=verify_ssl,
         )
         self._task: asyncio.Task[None] | None = None
         self._last_error: Exception | None = None

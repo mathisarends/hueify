@@ -65,19 +65,22 @@ hue = Hueify(bridge_ip="192.168.1.10", app_key="…")
 Without any of these, `Hueify()` raises `MissingCredentialsError` and names
 what is missing.
 
-REST requests accept HTTP timeout and TLS options on the public client:
+Configure the REST timeout and TLS certificate verification on the public client.
 
 ```python
 async with Hueify(timeout=5.0, verify_ssl=True) as hue:
     lights = await hue.lights.list()
 ```
 
-`timeout` also accepts `httpx.Timeout` or `None`; `verify_ssl` accepts an
-`ssl.SSLContext`. Defaults remain 10 seconds and `verify_ssl=False` for bridges
-with self-signed certificates. Pass an `httpx.AsyncBaseTransport` through
-`transport=` for custom networking or a `httpx.MockTransport` for tests.
-Closing Hueify closes this REST transport. Event-stream timing and reconnection
-are configured separately through `ReconnectPolicy`.
+`verify_ssl` applies to REST requests and every SSE connection, including
+reconnects. Pass `True` to use HTTPX's trusted CAs or pass an `ssl.SSLContext`
+configured with the bridge's CA. The default is `False` for compatibility with
+bridges using self-signed certificates.
+
+The REST `timeout` defaults to 10 seconds and also accepts `httpx.Timeout` or
+`None`. Pass an `httpx.AsyncBaseTransport` through `transport=` for custom
+networking or an `httpx.MockTransport` for tests. Closing Hueify closes this REST
+transport. `ReconnectPolicy` controls event-stream timing and reconnection.
 
 ## Quickstart
 

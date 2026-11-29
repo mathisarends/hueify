@@ -1,4 +1,5 @@
 import logging
+import ssl
 from datetime import datetime
 from typing import Any
 
@@ -43,10 +44,13 @@ class ServerSentEventStream:
         event_bus: EventBus | EventQueue,
         connection: StreamConnection,
         policy: ReconnectPolicy,
+        *,
+        verify_ssl: bool | ssl.SSLContext = False,
     ) -> None:
         self._credentials = credentials
         self._event_bus = event_bus
         self._connection = connection
+        self._verify_ssl = verify_ssl
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
         self._timeout = httpx.Timeout(
             connect=policy.connect_timeout,
@@ -63,7 +67,9 @@ class ServerSentEventStream:
 
         try:
             async with (
-                httpx.AsyncClient(verify=False, timeout=self._timeout) as client,
+                httpx.AsyncClient(
+                    verify=self._verify_ssl, timeout=self._timeout
+                ) as client,
                 aconnect_sse(
                     client=client,
                     method="GET",
