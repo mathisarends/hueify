@@ -3,7 +3,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Self, cast, overload
 
-import httpx
+import httpx2
 from pydantic import TypeAdapter
 
 from hueify import models as m
@@ -64,9 +64,9 @@ class Hueify:
         reconnect: ReconnectPolicy | None = None,
         *,
         event_queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
-        timeout: float | httpx.Timeout | None = 10.0,
+        timeout: float | httpx2.Timeout | None = 10.0,
         verify_ssl: bool | ssl.SSLContext = False,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._credentials = load_credentials(bridge_ip, app_key, client_key)
         self._retries = RetrySubscriptions()

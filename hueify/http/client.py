@@ -1,7 +1,7 @@
 import ssl
 from typing import Any
 
-import httpx
+import httpx2
 from pydantic import BaseModel, TypeAdapter
 
 from hueify.credentials import HueBridgeCredentials
@@ -25,17 +25,17 @@ class HttpClient:
     def __init__(
         self,
         credentials: HueBridgeCredentials,
-        timeout: float | httpx.Timeout | None = 10.0,
+        timeout: float | httpx2.Timeout | None = 10.0,
         verify_ssl: bool | ssl.SSLContext = False,
         *,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = f"https://{credentials.hue_bridge_ip}{self._HUE_API_BASE_PATH}"
         self._headers = {
             "hue-application-key": credentials.hue_app_key,
             "Content-Type": "application/json",
         }
-        self._client = httpx.AsyncClient(
+        self._client = httpx2.AsyncClient(
             timeout=timeout, verify=verify_ssl, http2=True, transport=transport
         )
 

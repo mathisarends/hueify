@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from types import TracebackType
 from typing import TYPE_CHECKING, Self
 
-import httpx
+import httpx2
 
 from hueify.color import Color
 from hueify.credentials import HueBridgeCredentials
@@ -300,7 +300,7 @@ class EntertainmentStream:
         try:
             response = await self._areas.stop(area_id)
             response.raise_for_errors()
-        except (BridgeError, httpx.HTTPStatusError):
+        except (BridgeError, httpx2.HTTPStatusError):
             # The bridge may have released the area before receiving our stop.
             # Preserve the stop error if a fresh read cannot confirm that.
             status = None

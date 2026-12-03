@@ -7,7 +7,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 
@@ -101,7 +101,7 @@ async def test_sse_connects_and_reconnects_over_tls(
     ) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
         with patch(
-            "hueify.sse.stream.httpx.AsyncClient", wraps=httpx.AsyncClient
+            "hueify.sse.stream.httpx2.AsyncClient", wraps=httpx2.AsyncClient
         ) as client:
             await hue.start_stream(timeout=2)
             async with asyncio.timeout(2):
@@ -123,8 +123,20 @@ async def test_sse_rejects_an_untrusted_bridge_certificate(
     url, _, requests = tls_bridge
     async with Hueify(bridge_ip=BRIDGE_IP, app_key=APP_KEY, verify_ssl=True) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
-        with pytest.raises(httpx.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):
+        with pytest.raises(httpx2.ConnectError) as caught:
             await hue.start_stream(timeout=0.5)
+
+        # The wording comes from the operating system's trust store, so only
+        # the kind of failure is portable.
+        assert _caused_by(caught.value, ssl.SSLCertVerificationError)
 
         assert not hue.events.connected
         assert requests.empty()
+
+
+def _caused_by(error: BaseException | None, kind: type[BaseException]) -> bool:
+    while error is not None:
+        if isinstance(error, kind):
+            return True
+        error = error.__cause__ or error.__context__
+    return False

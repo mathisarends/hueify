@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 
@@ -16,13 +16,13 @@ def without_stored_credentials(tmp_path, monkeypatch):
 
 @pytest_asyncio.fixture
 async def bridge():
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     responses: list[dict | int] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         result = responses.pop(0)
-        return httpx.Response(
+        return httpx2.Response(
             result if isinstance(result, int) else 200,
             json={} if isinstance(result, int) else result,
         )
@@ -30,7 +30,7 @@ async def bridge():
     async with Hueify(
         bridge_ip="192.168.1.10",
         app_key="a" * 40,
-        transport=httpx.MockTransport(respond),
+        transport=httpx2.MockTransport(respond),
     ) as hue:
         yield hue, requests, responses
         assert not responses, "Expected HTTP responses were not consumed"

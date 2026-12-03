@@ -9,7 +9,7 @@ from statistics import median
 from time import perf_counter
 from uuid import UUID
 
-import httpx
+import httpx2
 from pydantic import TypeAdapter
 
 from hueify.credentials import HueBridgeCredentials
@@ -22,14 +22,14 @@ RESOURCE_ID = UUID("00000000-0000-0000-0000-000000000001")
 SAMPLES = 5
 
 
-class MemoryTransport(httpx.AsyncBaseTransport):
-    def __init__(self, read: httpx.Response, write: httpx.Response) -> None:
+class MemoryTransport(httpx2.AsyncBaseTransport):
+    def __init__(self, read: httpx2.Response, write: httpx2.Response) -> None:
         self.read = read
         self.write = write
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         response = self.read if request.method == "GET" else self.write
-        return httpx.Response(200, content=response.content)
+        return httpx2.Response(200, content=response.content)
 
 
 async def measure(
@@ -61,7 +61,7 @@ def measure_peak_memory(label: str, operation: Callable[[], object]) -> None:
 
 async def main() -> None:
     print(f"Python {platform.python_version()}, {platform.system()}, {SAMPLES} samples")
-    read = httpx.Response(
+    read = httpx2.Response(
         200,
         json={
             "data": [
@@ -80,13 +80,13 @@ async def main() -> None:
             "errors": [],
         },
     )
-    write = httpx.Response(
+    write = httpx2.Response(
         200, json={"data": [{"rid": str(RESOURCE_ID), "rtype": "light"}], "errors": []}
     )
     credentials = HueBridgeCredentials(HUE_BRIDGE_IP="192.0.2.1", HUE_APP_KEY="a" * 40)
     async with HttpClient(credentials) as client:
         await client.close()
-        client._client = httpx.AsyncClient(transport=MemoryTransport(read, write))
+        client._client = httpx2.AsyncClient(transport=MemoryTransport(read, write))
         adapter = TypeAdapter(HueApiResponse[Light])
         update = LightUpdate(on={"on": True})
         namespace = LightNamespace(client)

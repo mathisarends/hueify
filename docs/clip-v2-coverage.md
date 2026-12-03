@@ -114,7 +114,7 @@ await hue.resources.of("light").update(light.id, {"future_setting": None})
 Typed update models omit optional None fields. Use the raw dictionary path
 when an operation explicitly requires a JSON null. Errors in successful HTTP
 responses remain in `HueApiResponse.errors`; HTTP errors raise
-`httpx.HTTPStatusError`. Unwrapped `get_one()` and `find_by_name()` reads raise
+`httpx2.HTTPStatusError`. Unwrapped `get_one()` and `find_by_name()` reads raise
 `BridgeError` for any API errors, including partial-success results, retaining
 the original entries in `exception.errors`. Only empty successful lookups raise
 `ResourceNotFoundError`. `hue.resources.get(reference)` retains the response

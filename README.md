@@ -73,14 +73,14 @@ async with Hueify(timeout=5.0, verify_ssl=True) as hue:
 ```
 
 `verify_ssl` applies to REST requests and every SSE connection, including
-reconnects. Pass `True` to use HTTPX's trusted CAs or pass an `ssl.SSLContext`
-configured with the bridge's CA. The default is `False` for compatibility with
-bridges using self-signed certificates.
+reconnects. Pass `True` to verify against the operating system's trust store or
+pass an `ssl.SSLContext` configured with the bridge's CA. The default is `False`
+for compatibility with bridges using self-signed certificates.
 
-The REST `timeout` defaults to 10 seconds and also accepts `httpx.Timeout` or
-`None`. Pass an `httpx.AsyncBaseTransport` through `transport=` for custom
-networking or an `httpx.MockTransport` for tests. Closing Hueify closes this REST
-transport. `ReconnectPolicy` controls event-stream timing and reconnection.
+The REST `timeout` defaults to 10 seconds and also accepts `httpx2.Timeout` or
+`None`. Pass an `httpx2.AsyncBaseTransport` through `transport=` for custom
+networking or an `httpx2.MockTransport` for tests. Closing Hueify closes this
+REST transport. `ReconnectPolicy` controls event-stream timing and reconnection.
 
 ## Quickstart
 
@@ -477,7 +477,15 @@ callback runs after the queued handlers.
 
 Because the bridge stays silent while nothing changes, silence is not a health
 signal - `read_timeout` (90s by default) only bounds how long a dead socket can
-look alive before the stream reconnects.
+look alive. A stream that stays quiet that long is reopened at once. Connection
+handlers see it close and reopen, but it is not a retry: there is no backoff and
+no `StreamEvent.RETRY`, and it does not count towards `max_retries`. Raise
+`read_timeout` to reopen a quiet stream less often, at the price of noticing a
+dead socket later.
+
+Only a rejected application key ends the stream on its own. Every other error,
+expected or not, is retried under the same policy and kept in
+`hue.events.last_error` until the stream recovers.
 
 ## Entertainment streaming
 

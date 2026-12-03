@@ -1,13 +1,12 @@
 import contextlib
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
-from httpx_sse import SSEError
 
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
@@ -57,58 +56,49 @@ def make_raw_event(resource_type: str = "light") -> dict:
     }
 
 
-def make_sse(data: object, event_id: str = "") -> MagicMock:
-    sse = MagicMock()
-    sse.data = json.dumps(data)
-    sse.id = event_id
-    return sse
+def make_sse(data: object, event_id: str = "") -> httpx2.ServerSentEvent:
+    return httpx2.ServerSentEvent(data=json.dumps(data), id=event_id)
 
 
-def _async_cm(value: object) -> MagicMock:
-    cm = MagicMock()
-    cm.__aenter__ = AsyncMock(return_value=value)
-    cm.__aexit__ = AsyncMock(return_value=False)
-    return cm
+def _wire_format(sse: httpx2.ServerSentEvent) -> bytes:
+    lines = [f"id: {sse.id}"] if sse.id else []
+    lines.append(f"data: {sse.data}")
+    return ("\n".join(lines) + "\n\n").encode()
 
 
 @contextlib.contextmanager
 def patched_bridge(
-    events: Sequence[MagicMock] = (),
+    events: Sequence[httpx2.ServerSentEvent] = (),
     status_code: int = 200,
     content_type: str = "text/event-stream",
     connect_error: Exception | None = None,
     stream_error: Exception | None = None,
-) -> Iterator[dict[str, dict[str, str]]]:
+) -> Iterator[dict[str, httpx2.Headers]]:
     """Replace the bridge with a canned response and capture the request headers."""
-    response = httpx.Response(
-        status_code,
-        headers={"Content-Type": content_type},
-        request=httpx.Request("GET", URL),
-    )
+    sent: dict[str, httpx2.Headers] = {}
 
-    async def aiter_sse():
+    async def body() -> AsyncIterator[bytes]:
+        # A comment line carries no event; servers use them as a greeting.
+        yield b": hi\n\n"
         for sse in events:
-            yield sse
+            yield _wire_format(sse)
         if stream_error is not None:
             raise stream_error
 
-    event_source = MagicMock(response=response)
-    event_source.aiter_sse = aiter_sse
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        sent["headers"] = request.headers
+        if connect_error is not None:
+            raise connect_error
+        return httpx2.Response(
+            status_code, headers={"Content-Type": content_type}, content=body()
+        )
 
-    client = _async_cm(MagicMock())
-    if connect_error is not None:
-        client.__aenter__ = AsyncMock(side_effect=connect_error)
+    real_client = httpx2.AsyncClient
 
-    sent: dict[str, dict[str, str]] = {}
+    def bridge_client(**kwargs: object) -> httpx2.AsyncClient:
+        return real_client(transport=httpx2.MockTransport(respond), **kwargs)
 
-    def fake_aconnect_sse(*, headers: dict[str, str], **_: object) -> MagicMock:
-        sent["headers"] = headers
-        return _async_cm(event_source)
-
-    with (
-        patch("hueify.sse.stream.httpx.AsyncClient", return_value=client),
-        patch("hueify.sse.stream.aconnect_sse", side_effect=fake_aconnect_sse),
-    ):
+    with patch("hueify.sse.stream.httpx2.AsyncClient", side_effect=bridge_client):
         yield sent
 
 
@@ -275,8 +265,7 @@ class TestHandleSse:
     @pytest.mark.asyncio
     async def test_does_not_raise_on_invalid_json(self) -> None:
         stream, bus, _ = make_stream()
-        sse = MagicMock()
-        sse.data = "not valid json {"
+        sse = httpx2.ServerSentEvent(data="not valid json {")
 
         await stream._handle_sse(sse)
 
@@ -325,8 +314,8 @@ class TestRunOnce:
         stream, _, _ = make_stream()
 
         with (
-            patched_bridge(connect_error=httpx.ConnectError("refused")),
-            pytest.raises(httpx.ConnectError),
+            patched_bridge(connect_error=httpx2.ConnectError("refused")),
+            pytest.raises(httpx2.ConnectError),
         ):
             await stream.run_once()
 
@@ -341,7 +330,7 @@ class TestRunOnce:
     async def test_raises_status_error_on_server_failure(self) -> None:
         stream, _, _ = make_stream()
 
-        with patched_bridge(status_code=503), pytest.raises(httpx.HTTPStatusError):
+        with patched_bridge(status_code=503), pytest.raises(httpx2.HTTPStatusError):
             await stream.run_once()
 
     @pytest.mark.asyncio
@@ -350,7 +339,7 @@ class TestRunOnce:
         seen: list[bool] = []
         connection.on_change(lambda status: _record(seen, status.connected))
 
-        with patched_bridge(content_type="text/html"), pytest.raises(SSEError):
+        with patched_bridge(content_type="text/html"), pytest.raises(httpx2.SSEError):
             await stream.run_once()
 
         assert seen == []
@@ -388,7 +377,7 @@ class TestRunOnce:
         with patched_bridge([sse]):
             await stream.run_once()
 
-        with patched_bridge(status_code=400), pytest.raises(httpx.HTTPStatusError):
+        with patched_bridge(status_code=400), pytest.raises(httpx2.HTTPStatusError):
             await stream.run_once()
 
         with patched_bridge() as sent:
@@ -404,11 +393,11 @@ class TestRunOnce:
             await stream.run_once()
 
         failures = {
-            "connect": {"connect_error": httpx.ConnectError("offline")},
-            "read": {"stream_error": httpx.ReadTimeout("silent")},
+            "connect": {"connect_error": httpx2.ConnectError("offline")},
+            "read": {"stream_error": httpx2.ReadTimeout("silent")},
             "server": {"status_code": 503},
         }
-        with patched_bridge(**failures[failure]), pytest.raises(httpx.HTTPError):
+        with patched_bridge(**failures[failure]), pytest.raises(httpx2.HTTPError):
             await stream.run_once()
         with patched_bridge() as sent:
             await stream.run_once()
@@ -426,8 +415,8 @@ class TestRunOnce:
             await stream.run_once()
 
         with (
-            patched_bridge([new_sse], stream_error=httpx.ReadError("reset")),
-            pytest.raises(httpx.ReadError),
+            patched_bridge([new_sse], stream_error=httpx2.ReadError("reset")),
+            pytest.raises(httpx2.ReadError),
         ):
             await stream.run_once()
 
