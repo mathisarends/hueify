@@ -38,6 +38,16 @@ async with Hueify(timeout=httpx2.Timeout(5, connect=1)) as hue:
 `httpx` and `httpx2` install side by side, so other code in the same
 environment can keep using `httpx`.
 
+### Event stream failures
+
+The event stream now retries every error except a rejected application key.
+Code that waited for `hue.events.running` to turn `False` after an unexpected
+error should set `ReconnectPolicy(max_retries=...)` to bound the retries, or
+watch `hue.events.last_error` and `StreamEvent.RETRY` instead.
+
+A stream that stays quiet for `read_timeout` is reopened without emitting
+`StreamEvent.RETRY`. Use `on_connection_change` to observe those reconnects.
+
 ## From `v0.9.0` to `v0.10.0`
 
 This guide covers the upgrade to `0.10.0`. The repository tag `v0.9.0` declares

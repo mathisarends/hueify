@@ -18,9 +18,11 @@ class ReconnectPolicy:
 
     # The bridge stays silent while nothing changes, so this is not a health
     # signal - it is the upper bound on how long a dead socket can look alive.
+    # A stream that stays quiet this long is reopened at once, without backoff.
     read_timeout: float = 90.0
 
     # Consecutive reconnect attempts after the initial connection attempt.
+    # Reopening a quiet stream is not a failure and does not count.
     max_retries: int | None = None
 
     def __post_init__(self) -> None:

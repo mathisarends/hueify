@@ -25,7 +25,9 @@ logger = logging.getLogger(__name__)
 class EventStream:
     """Self-healing event stream that follows the configured retry policy.
 
-    Reconnecting cannot replay what the bridge sent while the connection was
+    The stream keeps reconnecting through every failure except a rejected
+    application key, until it is stopped or the policy's ``max_retries`` runs
+    out. Reconnecting cannot replay what the bridge sent while the connection was
     down, so a handler that keeps its own copy of the bridge state should
     re-read that state whenever the connection comes back. ``verify_ssl``
     accepts a boolean or an SSL context for all connection attempts.
@@ -198,15 +200,19 @@ class EventStream:
 
         while True:
             started = time.monotonic()
-            await self._run_connection()
+            went_quiet = await self._run_connection()
 
+            if time.monotonic() - started >= self._policy.healthy_after:
+                backoff.reset()
+            if went_quiet:
+                # Nothing failed, so reopen at once: waiting would only widen
+                # the gap in which the bridge has nobody to send events to.
+                continue
             if limit is not None and self._retries >= limit:
                 logger.info("Event stream stopped after %d retries", limit)
                 return self._last_error or ConnectionError(
                     f"Event stream disconnected and exhausted its {limit} retries"
                 )
-            if time.monotonic() - started >= self._policy.healthy_after:
-                backoff.reset()
 
             delay = backoff.next_delay()
             self._retries += 1
@@ -222,20 +228,40 @@ class EventStream:
             logger.info("Reconnecting to the event stream in %.1fs", delay)
             await asyncio.sleep(delay)
 
-    async def _run_connection(self) -> None:
-        """Run one connection to its end; only unrecoverable failures propagate."""
+    async def _run_connection(self) -> bool:
+        """Run one connection to its end and report whether it merely went quiet.
+
+        Only a rejected application key propagates. Every other failure is
+        recorded and left to the reconnect loop, because a stream that is meant
+        to listen for months must not end on an error nobody anticipated.
+        """
         try:
             await self._stream.run_once()
             logger.info("Event stream closed by the bridge")
-        except httpx2.ReadTimeout:
-            # The bridge only speaks when something changes, so silence says
-            # nothing about its health - reconnect quietly and carry on.
-            logger.debug("No data for %.0fs, reconnecting", self._policy.read_timeout)
-        except httpx2.HTTPError as error:
-            self._last_error = error
-            logger.warning("Event stream connection lost: %s", error)
+        except StreamAuthenticationError:
+            raise
+        except httpx2.ReadTimeout as error:
+            if self._connection.connected:
+                # The bridge only speaks when something changes, so silence on
+                # an open stream says nothing about its health. Reconnecting is
+                # how a dead socket gets noticed.
+                logger.debug(
+                    "No data for %.0fs, reconnecting", self._policy.read_timeout
+                )
+                return True
+            self._record_failure(error)
+        except Exception as error:
+            self._record_failure(error)
         finally:
             await self._connection.closed()
+        return False
+
+    def _record_failure(self, error: Exception) -> None:
+        self._last_error = error
+        if isinstance(error, httpx2.HTTPError):
+            logger.warning("Event stream connection lost: %s", error)
+        else:
+            logger.error("Event stream failed unexpectedly", exc_info=error)
 
     async def _clear_error_after_recovery(self, status: ConnectionStatus) -> None:
         if status.connected:
