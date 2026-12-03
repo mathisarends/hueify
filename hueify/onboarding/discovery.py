@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 from pydantic import BaseModel
 
 
@@ -8,7 +8,7 @@ class DiscoveredBridge(BaseModel):
 
 
 async def discover_bridges() -> list[DiscoveredBridge]:
-    async with httpx.AsyncClient() as client:
+    async with httpx2.AsyncClient() as client:
         response = await client.get("https://discovery.meethue.com/")
         response.raise_for_status()
         bridges = response.json()

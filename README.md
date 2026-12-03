@@ -73,14 +73,14 @@ async with Hueify(timeout=5.0, verify_ssl=True) as hue:
 ```
 
 `verify_ssl` applies to REST requests and every SSE connection, including
-reconnects. Pass `True` to use HTTPX's trusted CAs or pass an `ssl.SSLContext`
-configured with the bridge's CA. The default is `False` for compatibility with
-bridges using self-signed certificates.
+reconnects. Pass `True` to verify against the operating system's trust store or
+pass an `ssl.SSLContext` configured with the bridge's CA. The default is `False`
+for compatibility with bridges using self-signed certificates.
 
-The REST `timeout` defaults to 10 seconds and also accepts `httpx.Timeout` or
-`None`. Pass an `httpx.AsyncBaseTransport` through `transport=` for custom
-networking or an `httpx.MockTransport` for tests. Closing Hueify closes this REST
-transport. `ReconnectPolicy` controls event-stream timing and reconnection.
+The REST `timeout` defaults to 10 seconds and also accepts `httpx2.Timeout` or
+`None`. Pass an `httpx2.AsyncBaseTransport` through `transport=` for custom
+networking or an `httpx2.MockTransport` for tests. Closing Hueify closes this
+REST transport. `ReconnectPolicy` controls event-stream timing and reconnection.
 
 ## Quickstart
 

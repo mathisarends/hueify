@@ -1,6 +1,6 @@
 import asyncio
 
-import httpx
+import httpx2
 from pydantic import BaseModel, TypeAdapter
 
 from hueify.errors import BridgeError, HueifyError
@@ -47,7 +47,7 @@ async def register_app_key(
 ) -> RegisteredApp:
     payload = {"devicetype": device_type, "generateclientkey": True}
 
-    async with httpx.AsyncClient(verify=False) as client:
+    async with httpx2.AsyncClient(verify=False) as client:
         for _ in range(_TIMEOUT_SECONDS // _POLL_INTERVAL):
             response = await client.post(f"https://{bridge_ip}/api", json=payload)
             response.raise_for_status()

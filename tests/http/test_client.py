@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -23,9 +23,9 @@ def http_client(credentials: HueBridgeCredentials) -> HttpClient:
     return HttpClient(credentials=credentials)
 
 
-def response_with(payload: dict) -> httpx.Response:
-    return httpx.Response(
-        200, json=payload, request=httpx.Request("GET", f"https://{VALID_IP}")
+def response_with(payload: dict) -> httpx2.Response:
+    return httpx2.Response(
+        200, json=payload, request=httpx2.Request("GET", f"https://{VALID_IP}")
     )
 
 
@@ -77,13 +77,13 @@ async def test_get_returns_typed_resource_and_preserves_extra_fields(
 @pytest.mark.asyncio
 async def test_get_raises_on_http_error(http_client: HttpClient) -> None:
     response = MagicMock()
-    response.raise_for_status.side_effect = httpx.HTTPStatusError(
+    response.raise_for_status.side_effect = httpx2.HTTPStatusError(
         "not found", request=MagicMock(), response=MagicMock()
     )
     with patch.object(http_client._client, "get", new_callable=AsyncMock) as get:
         get.return_value = response
 
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await http_client.get("light/missing", TypeAdapter(HueApiResponse[Light]))
 
 
@@ -132,7 +132,7 @@ async def test_delete_returns_typed_identifiers(http_client: HttpClient) -> None
         (200, b"not-json", ValidationError),
         (200, b"null", ValidationError),
         (200, b'{"data":[{}]}', ValidationError),
-        (500, b"not-json", httpx.HTTPStatusError),
+        (500, b"not-json", httpx2.HTTPStatusError),
     ],
 )
 async def test_invalid_responses_are_rejected_before_returning_data(
@@ -142,10 +142,10 @@ async def test_invalid_responses_are_rejected_before_returning_data(
     body: bytes,
     error: type[Exception],
 ) -> None:
-    response = httpx.Response(
+    response = httpx2.Response(
         status,
         content=body,
-        request=httpx.Request(
+        request=httpx2.Request(
             method.upper(), f"https://{VALID_IP}/clip/v2/resource/light"
         ),
     )
@@ -165,7 +165,7 @@ async def test_invalid_responses_are_rejected_before_returning_data(
 async def test_context_manager_closes_client(
     credentials: HueBridgeCredentials,
 ) -> None:
-    with patch.object(httpx.AsyncClient, "aclose", new_callable=AsyncMock) as close:
+    with patch.object(httpx2.AsyncClient, "aclose", new_callable=AsyncMock) as close:
         async with HttpClient(credentials=credentials):
             pass
 

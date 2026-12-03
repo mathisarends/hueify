@@ -5,7 +5,7 @@ from typing import Self
 from unittest.mock import AsyncMock
 from uuid import UUID
 
-import httpx
+import httpx2
 import pytest
 from conftest import APP_KEY, CLIENT_KEY, FakeBridge
 
@@ -142,8 +142,8 @@ class TestOpening:
         monkeypatch.setattr(
             DtlsPskConnection, "connect", partial(DtlsPskConnection.connect, port=port)
         )
-        rest = httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"errors": [], "data": []})
+        rest = httpx2.MockTransport(
+            lambda _: httpx2.Response(200, json={"errors": [], "data": []})
         )
         try:
             async with Hueify("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
@@ -254,7 +254,7 @@ class TestOpening:
         )
         if release_fails:
             areas.stop.side_effect = [
-                httpx.ReadError("connection lost"),
+                httpx2.ReadError("connection lost"),
                 areas.stop.return_value,
             ]
 
@@ -688,12 +688,12 @@ class TestFailures:
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        error = httpx.ReadError("connection lost")
+        error = httpx2.ReadError("connection lost")
         areas.stop.side_effect = [error, areas.stop.return_value]
         stream = make_stream(areas, credentials)
         await stream.open()
 
-        with pytest.raises(httpx.ReadError) as caught:
+        with pytest.raises(httpx2.ReadError) as caught:
             await stream.close()
 
         assert caught.value is error

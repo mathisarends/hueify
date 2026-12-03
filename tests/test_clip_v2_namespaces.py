@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-import httpx
+import httpx2
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -488,7 +488,7 @@ async def test_empty_reads_raise_resource_not_found(bridge) -> None:
 async def test_http_failures_are_not_hidden(bridge) -> None:
     hue, _, responses = bridge
     responses.append(401)
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(httpx2.HTTPStatusError):
         await hue.motions.list()
 
 

@@ -7,6 +7,16 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Breaking
+
+The [migration guide](docs/migration.md#after-v0100) describes the required
+changes.
+
+- Hueify uses [`httpx2`](https://github.com/pydantic/httpx2) instead of `httpx`
+  and `httpx-sse`. Transport and HTTP status errors are `httpx2` exceptions, and
+  `timeout=` and `transport=` take `httpx2` objects. `verify_ssl=True` verifies
+  against the operating system's trust store instead of the `certifi` bundle.
+
 ## 0.10.0 - 2026-11-29
 
 ### Breaking

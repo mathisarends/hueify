@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import overload
 
-import httpx
+import httpx2
 
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
@@ -227,11 +227,11 @@ class EventStream:
         try:
             await self._stream.run_once()
             logger.info("Event stream closed by the bridge")
-        except httpx.ReadTimeout:
+        except httpx2.ReadTimeout:
             # The bridge only speaks when something changes, so silence says
             # nothing about its health - reconnect quietly and carry on.
             logger.debug("No data for %.0fs, reconnecting", self._policy.read_timeout)
-        except httpx.HTTPError as error:
+        except httpx2.HTTPError as error:
             self._last_error = error
             logger.warning("Event stream connection lost: %s", error)
         finally:

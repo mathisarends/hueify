@@ -1,5 +1,43 @@
 # Migration guide
 
+## After `v0.10.0`
+
+These changes are unreleased. See [CHANGELOG.md](../CHANGELOG.md) for the change
+list.
+
+### Breaking: `httpx2` replaces `httpx`
+
+Hueify now depends on [`httpx2`](https://github.com/pydantic/httpx2), the
+maintained continuation of `httpx`, and on its built-in server-sent events
+support instead of `httpx-sse`. The two packages share an API but not their
+classes, so objects and exceptions from `httpx` no longer match.
+
+- Catch `httpx2` exceptions around Hueify calls. `except httpx.HTTPStatusError`
+  and `except httpx.ConnectError` no longer catch anything Hueify raises.
+- Build `timeout=` and `transport=` arguments from `httpx2`. Passing an
+  `httpx.Timeout` raises `TypeError`.
+- Rename logging configuration for `httpx` and `httpcore.*` to `httpx2` and
+  `httpcore2.*`.
+- `verify_ssl=True` verifies against the operating system's trust store rather
+  than the `certifi` bundle. The default `False` and an explicit
+  `ssl.SSLContext` behave as before.
+
+```python
+import httpx2
+
+from hueify import Hueify
+
+# Before: import httpx; Hueify(timeout=httpx.Timeout(5, connect=1))
+async with Hueify(timeout=httpx2.Timeout(5, connect=1)) as hue:
+    try:
+        lights = await hue.lights.list()
+    except httpx2.HTTPStatusError as error:  # Before: httpx.HTTPStatusError
+        print(error.response.status_code)
+```
+
+`httpx` and `httpx2` install side by side, so other code in the same
+environment can keep using `httpx`.
+
 ## From `v0.9.0` to `v0.10.0`
 
 This guide covers the upgrade to `0.10.0`. The repository tag `v0.9.0` declares

@@ -2,7 +2,7 @@ import asyncio
 import ssl
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from hueify import (
@@ -49,12 +49,12 @@ async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> No
             patch.object(
                 hue.events._stream,
                 "run_once",
-                side_effect=httpx.ConnectError("offline"),
+                side_effect=httpx2.ConnectError("offline"),
             ) as connect,
             patch("hueify.sse.retry.random.uniform", return_value=0),
         ):
             async with asyncio.timeout(1):
-                with pytest.raises(httpx.ConnectError, match="offline"):
+                with pytest.raises(httpx2.ConnectError, match="offline"):
                     await hue.start_stream(timeout=10)
             assert connect.await_count == limit + 1
             assert seen == [
@@ -104,10 +104,10 @@ async def test_suspended_retry_handler_allows_reconnect_and_is_cancelled_on_clos
     async with Hueify(VALID_IP, VALID_APP_KEY, reconnect=policy) as hue:
         assert hue.on(StreamEvent.RETRY, observer) is observer
         with patch.object(
-            hue.events._stream, "run_once", side_effect=httpx.ConnectError("offline")
+            hue.events._stream, "run_once", side_effect=httpx2.ConnectError("offline")
         ) as connect:
             async with asyncio.timeout(1):
-                with pytest.raises(httpx.ConnectError):
+                with pytest.raises(httpx2.ConnectError):
                     await hue.start_stream(timeout=10)
                 await started.wait()
                 assert connect.await_count == 2
@@ -116,7 +116,7 @@ async def test_suspended_retry_handler_allows_reconnect_and_is_cancelled_on_clos
 
 @pytest.mark.asyncio
 async def test_rest_configuration_reaches_the_http_client_and_transport_is_closed():
-    class RecordingTransport(httpx.AsyncBaseTransport):
+    class RecordingTransport(httpx2.AsyncBaseTransport):
         closed = False
 
         async def handle_async_request(self, request):
@@ -127,7 +127,7 @@ async def test_rest_configuration_reaches_the_http_client_and_transport_is_close
                 "write": 5,
                 "pool": 5,
             }
-            return httpx.Response(200, json={"data": [], "errors": []})
+            return httpx2.Response(200, json={"data": [], "errors": []})
 
         async def aclose(self):
             self.closed = True
@@ -135,12 +135,12 @@ async def test_rest_configuration_reaches_the_http_client_and_transport_is_close
     transport = RecordingTransport()
     tls = ssl.create_default_context()
     with patch(
-        "hueify.http.client.httpx.AsyncClient", wraps=httpx.AsyncClient
+        "hueify.http.client.httpx2.AsyncClient", wraps=httpx2.AsyncClient
     ) as client:
         async with Hueify(
             bridge_ip=VALID_IP,
             app_key=VALID_APP_KEY,
-            timeout=httpx.Timeout(5, connect=1),
+            timeout=httpx2.Timeout(5, connect=1),
             verify_ssl=tls,
             transport=transport,
         ) as hue:

@@ -2,7 +2,7 @@ import asyncio
 import time
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from hueify.credentials import HueBridgeCredentials
@@ -196,7 +196,7 @@ class TestLifecycle:
         with patch.object(
             events._stream,
             "run_once",
-            new=AsyncMock(side_effect=httpx.ConnectError("refused")),
+            new=AsyncMock(side_effect=httpx2.ConnectError("refused")),
         ):
             await events.start()
 
@@ -256,7 +256,7 @@ class TestStartWithTimeout:
     @pytest.mark.asyncio
     async def test_retryable_failure_allows_startup_to_wait_for_recovery(self) -> None:
         events = make_events(INSTANT_RETRY)
-        error = httpx.ConnectError("refused")
+        error = httpx2.ConnectError("refused")
         attempts = 0
 
         async def connect() -> None:
@@ -280,7 +280,7 @@ class TestStartWithTimeout:
         self,
     ) -> None:
         events = make_events(INSTANT_RETRY)
-        error = httpx.ConnectError("refused")
+        error = httpx2.ConnectError("refused")
         allow_connection = asyncio.Event()
         first_attempt = True
 
@@ -295,7 +295,7 @@ class TestStartWithTimeout:
 
         with patch.object(events._stream, "run_once", side_effect=connect):
             try:
-                with pytest.raises(httpx.ConnectError) as caught:
+                with pytest.raises(httpx2.ConnectError) as caught:
                     await events.start(timeout=0.05)
 
                 assert caught.value is error
@@ -316,7 +316,7 @@ class TestReconnecting:
             nonlocal attempts
             attempts += 1
             if attempts < 3:
-                raise httpx.ConnectError("refused")
+                raise httpx2.ConnectError("refused")
             await events._connection.opened()
             await never_returns()
 
@@ -358,7 +358,7 @@ class TestReconnecting:
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise httpx.ReadTimeout("no data")
+                raise httpx2.ReadTimeout("no data")
             reconnected.set()
             await never_returns()
 
@@ -387,7 +387,7 @@ class TestReconnecting:
             attempts += 1
             await events._connection.opened()
             if attempts == 1:
-                raise httpx.ReadError("connection reset")
+                raise httpx2.ReadError("connection reset")
             recovered.set()
             await never_returns()
 
@@ -418,7 +418,7 @@ class TestReconnecting:
                 await events._connection.opened()
             if attempts == 4:
                 raise StreamAuthenticationError("rejected")
-            raise httpx.ConnectError("disconnected")
+            raise httpx2.ConnectError("disconnected")
 
         with patch.object(events._stream, "run_once", reconnect):
             await events.start()
@@ -436,7 +436,7 @@ class TestReconnecting:
         async def fail_then_stay() -> None:
             if not failed.is_set():
                 failed.set()
-                raise httpx.ConnectError("refused")
+                raise httpx2.ConnectError("refused")
             await never_returns()
 
         with patch.object(
@@ -446,7 +446,7 @@ class TestReconnecting:
             await asyncio.wait_for(failed.wait(), timeout=1)
             await events.stop()
 
-        assert isinstance(events.last_error, httpx.ConnectError)
+        assert isinstance(events.last_error, httpx2.ConnectError)
 
     @pytest.mark.asyncio
     async def test_clears_the_last_error_after_recovery(self) -> None:
@@ -457,7 +457,7 @@ class TestReconnecting:
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise httpx.ConnectError("refused")
+                raise httpx2.ConnectError("refused")
             await events._connection.opened()
             await never_returns()
 
@@ -492,9 +492,9 @@ class TestBackoffReset:
             nonlocal attempts
             attempts += 1
             if attempts < 3:
-                raise httpx.ConnectError("refused")
+                raise httpx2.ConnectError("refused")
             if attempts == 3:
-                raise httpx.ReadError("reset")
+                raise httpx2.ReadError("reset")
             reached_fourth_attempt.set()
             await never_returns()
 

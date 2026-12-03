@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 
 class HueifyError(Exception):
-    """Base class for errors raised by hueify itself rather than by httpx."""
+    """Base class for errors raised by hueify itself rather than by httpx2."""
 
 
 class BridgeError(HueifyError):

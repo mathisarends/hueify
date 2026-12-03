@@ -3,8 +3,7 @@ import ssl
 from datetime import datetime
 from typing import Any
 
-import httpx
-from httpx_sse import ServerSentEvent, SSEError, aconnect_sse
+import httpx2
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from hueify.credentials import HueBridgeCredentials
@@ -52,7 +51,7 @@ class ServerSentEventStream:
         self._connection = connection
         self._verify_ssl = verify_ssl
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
-        self._timeout = httpx.Timeout(
+        self._timeout = httpx2.Timeout(
             connect=policy.connect_timeout,
             read=policy.read_timeout,
             write=policy.connect_timeout,
@@ -67,27 +66,22 @@ class ServerSentEventStream:
 
         try:
             async with (
-                httpx.AsyncClient(
+                httpx2.AsyncClient(
                     verify=self._verify_ssl, timeout=self._timeout
                 ) as client,
-                aconnect_sse(
-                    client=client,
-                    method="GET",
-                    url=self._url,
-                    headers=self._request_headers(),
-                ) as event_source,
+                client.sse(self._url, headers=self._request_headers()) as event_source,
             ):
                 _raise_for_status(event_source.response)
                 _raise_for_content_type(event_source.response)
                 await self._connection.opened()
                 logger.info("Connected to event stream")
 
-                async for sse in event_source.aiter_sse():
+                async for sse in event_source:
                     received_event = True
                     self._connection.record_event()
                     self._last_event_id = sse.id or self._last_event_id
                     await self._handle_sse(sse)
-        except httpx.HTTPStatusError as error:
+        except httpx2.HTTPStatusError as error:
             # A rejected resume request may need a fresh subscription. Network
             # failures and server outages do not invalidate the last event ID.
             if not received_event and error.response.status_code == 400:
@@ -95,17 +89,14 @@ class ServerSentEventStream:
             raise
 
     def _request_headers(self) -> dict[str, str]:
-        headers = {
-            "hue-application-key": self._credentials.hue_app_key,
-            "Accept": "text/event-stream",
-        }
+        headers = {"hue-application-key": self._credentials.hue_app_key}
         if self._last_event_id is not None:
             # Standard SSE resume. The bridge replays its short buffer, which
             # closes brief gaps but never guarantees a complete history.
             headers["Last-Event-ID"] = self._last_event_id
         return headers
 
-    async def _handle_sse(self, sse: ServerSentEvent) -> None:
+    async def _handle_sse(self, sse: httpx2.ServerSentEvent) -> None:
         try:
             messages = _EVENT_MESSAGES.validate_json(sse.data)
         except ValidationError as error:
@@ -137,7 +128,7 @@ class ServerSentEventStream:
             logger.error(f"Error processing event: {e}", exc_info=True)
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _raise_for_status(response: httpx2.Response) -> None:
     if response.status_code in _REJECTED_KEY_STATUS:
         raise StreamAuthenticationError(
             f"The bridge rejected the application key (HTTP {response.status_code})"
@@ -145,11 +136,11 @@ def _raise_for_status(response: httpx.Response) -> None:
     response.raise_for_status()
 
 
-def _raise_for_content_type(response: httpx.Response) -> None:
+def _raise_for_content_type(response: httpx2.Response) -> None:
     """Validate the response before reporting the stream as connected."""
-    content_type = response.headers.get("content-type", "").partition(";")[0]
-    if "text/event-stream" not in content_type:
-        raise SSEError(
-            "Expected response header Content-Type to contain 'text/event-stream', "
+    content_type = response.headers.get("content-type", "").partition(";")[0].strip()
+    if content_type.lower() != "text/event-stream":
+        raise httpx2.SSEError(
+            f"Expected response with content type 'text/event-stream', "
             f"got {content_type!r}"
         )

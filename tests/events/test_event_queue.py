@@ -4,9 +4,8 @@ import json
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
-import httpx
+import httpx2
 import pytest
-from httpx_sse import ServerSentEvent
 
 from hueify.credentials import HueBridgeCredentials
 from hueify.models import LightEvent
@@ -77,7 +76,7 @@ async def test_slow_handlers_do_not_block_receiving_and_stop_clears_the_queue():
 
     async def receive():
         await client._stream._handle_sse(
-            ServerSentEvent(
+            httpx2.ServerSentEvent(
                 data=json.dumps(
                     [
                         {
@@ -148,7 +147,7 @@ async def test_queued_events_survive_reconnect_and_wait_for_prior_handlers():
         if attempts == 1:
             await client._queue.dispatch(event(1))
             await client._queue.dispatch(event(2))
-            raise httpx.ConnectError("connection lost")
+            raise httpx2.ConnectError("connection lost")
         recovered.set()
         await asyncio.Event().wait()
 
@@ -213,7 +212,7 @@ async def test_callbacks_can_request_shutdown_without_waiting_on_themselves(call
     async def receive():
         await client._connection.opened()
         if callback == "disconnected":
-            raise httpx.ReadError("lost connection")
+            raise httpx2.ReadError("lost connection")
         await client._queue.dispatch(event(1))
         await asyncio.Event().wait()
 
@@ -266,7 +265,7 @@ async def test_recovery_resync_follows_old_events_even_when_a_handler_waits_for_
             await client._queue.dispatch(event(1))
             await client._queue.dispatch(event(2))
             await entered.wait()
-            raise httpx.ReadError("lost connection")
+            raise httpx2.ReadError("lost connection")
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
