@@ -222,7 +222,7 @@ and power-up state. An event cannot accidentally be passed to a typed write.
 ## Breaking changes
 
 For the changes since `v0.9.0`, including concrete upgrade examples, see the
-[migration guide](migration.md#from-v090-to-unreleased). Track future changes in
+[migration guide](migration.md#from-v090-to-v0100). Track future changes in
 [CHANGELOG.md](../CHANGELOG.md), with migration instructions for breaking changes.
 
 ## Reference and hardware checks still required

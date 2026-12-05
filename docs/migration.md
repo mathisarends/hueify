@@ -1,26 +1,26 @@
 # Migration guide
 
-## After `v0.10.0`
+## From `v0.10.0` to `v0.11.0`
 
-These changes are unreleased. See [CHANGELOG.md](../CHANGELOG.md) for the change
-list.
+If you are upgrading from `0.9.0`, apply the
+[changes for `0.10.0`](#from-v090-to-v0100) first. See the
+[changelog](../CHANGELOG.md#0110---2026-12-05) for the full release notes.
 
-### Breaking: `httpx2` replaces `httpx`
+### HTTP types, logging, and certificates
 
-Hueify now depends on [`httpx2`](https://github.com/pydantic/httpx2), the
-maintained continuation of `httpx`, and on its built-in server-sent events
-support instead of `httpx-sse`. The two packages share an API but not their
-classes, so objects and exceptions from `httpx` no longer match.
+Hueify now uses [`httpx2`](https://github.com/pydantic/httpx2) and its built-in
+server-sent events support. Update the imports in code that configures Hueify
+or handles its HTTP errors.
 
-- Catch `httpx2` exceptions around Hueify calls. `except httpx.HTTPStatusError`
-  and `except httpx.ConnectError` no longer catch anything Hueify raises.
-- Build `timeout=` and `transport=` arguments from `httpx2`. Passing an
-  `httpx.Timeout` raises `TypeError`.
+- Catch `httpx2.HTTPStatusError` and transport exceptions such as
+  `httpx2.ConnectError` around Hueify calls.
+- Use `httpx2.Timeout` for a custom `timeout=` and `httpx2` transports for
+  `transport=`, including `httpx2.MockTransport` in tests.
 - Rename logging configuration for `httpx` and `httpcore.*` to `httpx2` and
   `httpcore2.*`.
-- `verify_ssl=True` verifies against the operating system's trust store rather
-  than the `certifi` bundle. The default `False` and an explicit
-  `ssl.SSLContext` behave as before.
+- `verify_ssl=True` now uses the operating system's trust store. To keep using
+  the `certifi` bundle, declare `certifi` as a dependency and pass
+  `verify_ssl=ssl.create_default_context(cafile=certifi.where())`.
 
 ```python
 import httpx2
@@ -40,13 +40,17 @@ environment can keep using `httpx`.
 
 ### Event stream failures
 
-The event stream now retries every error except a rejected application key.
-Code that waited for `hue.events.running` to turn `False` after an unexpected
-error should set `ReconnectPolicy(max_retries=...)` to bound the retries, or
-watch `hue.events.last_error` and `StreamEvent.RETRY` instead.
+The event stream now retries unexpected failures. To detect failures while the
+stream is running, use `hue.events.last_error` or subscribe to
+`StreamEvent.RETRY`. If your code waits for `hue.events.running` to become
+`False`, set `ReconnectPolicy(max_retries=...)` to bound consecutive retries.
+A rejected application key still stops the stream immediately.
 
-A stream that stays quiet for `read_timeout` is reopened without emitting
-`StreamEvent.RETRY`. Use `on_connection_change` to observe those reconnects.
+A stream that stays quiet for `read_timeout` is reopened immediately without
+emitting `StreamEvent.RETRY` or using the retry budget. Use
+`on_connection_change` to observe those reconnects. A read timeout before the
+stream opens is recorded in `hue.events.last_error` and follows the retry
+policy.
 
 ## From `v0.9.0` to `v0.10.0`
 

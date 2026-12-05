@@ -7,29 +7,27 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-05
+
 ### Breaking
 
-The [migration guide](docs/migration.md#after-v0100) describes the required
+The [migration guide](docs/migration.md#from-v0100-to-v0110) describes the required
 changes.
 
-- Hueify uses [`httpx2`](https://github.com/pydantic/httpx2) instead of `httpx`
-  and `httpx-sse`. Transport and HTTP status errors are `httpx2` exceptions, and
-  `timeout=` and `transport=` take `httpx2` objects. `verify_ssl=True` verifies
-  against the operating system's trust store instead of the `certifi` bundle.
-
-### Changed
-
-- The event stream retries errors it did not anticipate under the reconnect
-  policy instead of stopping. Only a rejected application key or an exhausted
-  `max_retries` ends it.
+- Hueify uses [`httpx2`](https://github.com/pydantic/httpx2) for HTTP and SSE.
+  Catch `httpx2` transport and HTTP status errors, pass `httpx2` objects to
+  `timeout=` and `transport=`, and update HTTP logger names. With
+  `verify_ssl=True`, Hueify uses the operating system's trust store.
+- The event stream now retries unexpected errors according to the reconnect
+  policy. A rejected application key still stops the stream immediately.
+- After `read_timeout` on an open event stream, Hueify reconnects immediately
+  without emitting `StreamEvent.RETRY` or consuming a retry. This also applies
+  with `max_retries=0`. Use `on_connection_change` to observe these reconnects.
 
 ### Fixed
 
-- A quiet event stream is reopened at once after `read_timeout` instead of
-  waiting out a backoff. It no longer emits `StreamEvent.RETRY` or counts
-  towards `max_retries`, so `max_retries=0` no longer ends the stream on silence.
 - A bridge that accepts the connection but never answers is reported as a
-  failure in `last_error` instead of being mistaken for a quiet stream.
+  failure in `last_error` and retried according to the reconnect policy.
 
 ## 0.10.0 - 2026-11-29
 
