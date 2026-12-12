@@ -14,13 +14,13 @@ async with Hue() as hue:
 | --- | --- |
 | `desk.watch()` | One light |
 | `hue.lights.watch()` | All lights |
-| `office.lights.watch()` | The lights of a room or zone |
+| `office.lights.watch()` | Lights in the room or zone when iteration starts |
 | `office.watch()` | The room itself, such as its name or members |
 | `hue.watch()` | Everything |
 
-Other collections and handles work the same way. An iterator subscribes when you
-start iterating. All of them share one connection, which stays open until you
-stop the stream or close the client.
+All top-level collections and individual handles support `watch()`. An iterator
+subscribes when you start iterating. All subscribers share one connection,
+which stays open until you stop the stream or close the client.
 
 Stopping the stream ends the iteration, and a fatal stream error is raised in it.
 To leave early, wrap the iterator in
@@ -45,6 +45,10 @@ Register inside the running event loop. Registration schedules the connection
 immediately. Use `await hue.events.start(timeout_seconds=5)` if a write must
 wait until the connection opens. A callback of one resource can be removed
 through any handle of that resource.
+
+For all resource types, register `hue.events.on("*", handler)` and call
+`await hue.events.start()`. This low-level registration leaves the connection
+under your control. Remove it with `hue.events.off("*", handler)`.
 
 ## What an event contains
 

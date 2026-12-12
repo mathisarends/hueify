@@ -1,7 +1,7 @@
 # Resources
 
-`Hue` has one collection per kind of resource. A collection finds resources and returns
-handles; a handle addresses one resource by its ID.
+`Hue` groups common resources into collections. A collection finds resources
+and returns handles. Each handle addresses one resource by its ID.
 
 | Call | Result |
 | --- | --- |
@@ -72,8 +72,8 @@ Handles and collections raise a subclass of `HueifyError`:
 | `BridgeConnectionError` | The bridge could not be reached |
 | `UnsupportedCapabilityError` | The target can't do this, such as a room without lights |
 
-The original `httpx2` exception is in `error.__cause__`. Invalid arguments raise `ValueError`
-before anything is sent.
+For HTTP failures, the original `httpx2` exception is in `error.__cause__`.
+Invalid values such as a negative brightness raise `ValueError`.
 
 ## Beyond the handles
 

@@ -88,6 +88,7 @@ effects are in the [native model](../clip-v2-coverage.md):
 
 ```python
 response = await hue.clip.lights.get(desk.id)
+response.raise_for_errors()
 print(response.data[0].effects_v2)
 ```
 
