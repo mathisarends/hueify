@@ -1,7 +1,7 @@
 # Examples
 
 One file per use case. Each script runs standalone after you configure your
-[bridge credentials](../README.md#setup). Adjust the resource names at the top
+[bridge credentials](../docs/guides/setup.md). Adjust the resource names at the top
 of each script to match your Hue app.
 
 | File | Use case |

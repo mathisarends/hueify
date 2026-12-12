@@ -124,7 +124,7 @@ asyncio.run(main())
 
 Scripts that used CLI exit codes or output flags should handle exceptions and
 format responses as needed. For JSON, use `response.model_dump_json()`.
-See [setup](../README.md#setup) and the [runnable examples](../examples/).
+See [setup](guides/setup.md) and the [runnable examples](../examples/).
 
 ### Breaking: create and update payloads
 
@@ -236,7 +236,7 @@ event finish before the next begins. On reconnect, queued handlers finish before
 connected callbacks run. Do not make a queued handler wait for a connected
 callback, or the two can deadlock. Stopping cancels active handlers and discards
 pending events; callbacks requesting stop should return promptly. See
-[Event stream](../README.md#event-stream) for lifecycle and resync details.
+[Events](guides/events.md) for lifecycle and resync details.
 
 Use `await hue.start_stream(timeout=5)` when you need to wait for the initial
 SSE connection. A rejected application key raises `StreamAuthenticationError`

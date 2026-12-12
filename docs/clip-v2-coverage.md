@@ -207,8 +207,8 @@ IDs.
 
 Resource events retain the envelope action in `event.operation` and its
 timestamp in `event.creationtime`. Sparse deletion events require only ID and
-resource type. The bounded event queue, reconnect ordering and callback-safe
-shutdown behavior described in the README also apply to every added resource.
+resource type. The queue, reconnect and shutdown behavior described in the
+[event guide](guides/events.md) applies to every resource.
 
 Every modeled resource has its own event class, such as MotionEvent,
 ButtonEvent, DeviceEvent, SmartSceneEvent and GroupedLightEvent. Event fields
