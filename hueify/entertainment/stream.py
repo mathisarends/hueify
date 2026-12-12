@@ -26,7 +26,7 @@ from hueify.models import (
     EntertainmentConfiguration,
     StreamingStatus,
 )
-from hueify.resources.base import ResourceId
+from hueify.resources import ResourceId
 from hueify.retry import HandshakePhase, RetryEmitter, RetryEvent
 
 if TYPE_CHECKING:
@@ -86,6 +86,17 @@ class EntertainmentStream:
         self._late_frames = 0
         self._lifecycle_lock = asyncio.Lock()
 
+    async def __aenter__(self) -> Self:
+        return await self.open()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        await self.close()
+
     @property
     def area(self) -> EntertainmentConfiguration:
         if self._area is None or self._frame is None:
@@ -137,6 +148,35 @@ class EntertainmentStream:
         async with self._lifecycle_lock:
             return await self._open()
 
+    async def close(self) -> None:
+        """Stop sending and release the area, raising if release is unconfirmed.
+
+        Call again to retry a failed release. Once release is confirmed, later
+        calls have no effect.
+        """
+        async with self._lifecycle_lock:
+            await self._close()
+
+    async def run(self, source: Renderer) -> None:
+        """Let ``source`` paint frames until the stream stops."""
+        self._render = as_renderer(source)
+        try:
+            await self.wait_closed()
+        finally:
+            self._render = None
+
+    async def wait_closed(self) -> None:
+        """Wait for the sender and re-raise its failure, even after close()."""
+        sender = self._sender
+        if sender is not None:
+            try:
+                await asyncio.shield(sender)
+            except asyncio.CancelledError:
+                if not sender.cancelled():
+                    raise
+        if self._error is not None:
+            raise self._error
+
     async def _open(self) -> Self:
         if self.sending:
             return self
@@ -178,6 +218,7 @@ class EntertainmentStream:
             try:
                 await self._release_area()
             except Exception as release_error:
+                # A cleanup failure must leave the original connection error intact.
                 error.add_note(f"Could not release entertainment area: {release_error}")
             raise
 
@@ -189,15 +230,6 @@ class EntertainmentStream:
         self._sender = asyncio.create_task(self._send_frames())
         return self
 
-    async def close(self) -> None:
-        """Stop sending and release the area, raising if release is unconfirmed.
-
-        Call again to retry a failed release. Once release is confirmed, later
-        calls have no effect.
-        """
-        async with self._lifecycle_lock:
-            await self._close()
-
     async def _close(self) -> None:
         await self._stop_sender()
 
@@ -207,37 +239,6 @@ class EntertainmentStream:
 
         self._frame = None
         await self._release_area()
-
-    async def run(self, source: Renderer) -> None:
-        """Let ``source`` paint frames until the stream stops."""
-        self._render = as_renderer(source)
-        try:
-            await self.wait_closed()
-        finally:
-            self._render = None
-
-    async def wait_closed(self) -> None:
-        """Wait for the sender and re-raise its failure, even after close()."""
-        sender = self._sender
-        if sender is not None:
-            try:
-                await asyncio.shield(sender)
-            except asyncio.CancelledError:
-                if not sender.cancelled():
-                    raise
-        if self._error is not None:
-            raise self._error
-
-    async def __aenter__(self) -> Self:
-        return await self.open()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        await self.close()
 
     async def _send_frames(self) -> None:
         try:

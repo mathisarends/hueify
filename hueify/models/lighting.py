@@ -154,8 +154,11 @@ class EffectsV2Update(HueRequest):
     action: EffectAction
 
 
+type PowerupPreset = Literal["safety", "powerfail", "last_on_state", "custom"]
+
+
 class PowerupState(HueModel):
-    preset: Literal["safety", "powerfail", "last_on_state", "custom"]
+    preset: PowerupPreset
     configured: bool | None = None
     on: HueModel | None = None
     dimming: HueModel | None = None
@@ -163,7 +166,7 @@ class PowerupState(HueModel):
 
 
 class PowerupEventState(HueModel):
-    preset: Literal["safety", "powerfail", "last_on_state", "custom"] | None = None
+    preset: PowerupPreset | None = None
     configured: bool | None = None
     on: HueModel | None = None
     dimming: HueModel | None = None

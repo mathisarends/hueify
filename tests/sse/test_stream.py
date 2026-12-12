@@ -1,9 +1,10 @@
+import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -45,12 +46,12 @@ def make_stream() -> tuple[ServerSentEventStream, AsyncMock, StreamConnection]:
     return stream, bus, connection
 
 
-def make_raw_event(resource_type: str = "light") -> dict:
+def make_raw_event(resource_type: str = "light", *, number: int = 1) -> dict:
     return {
-        "id": str(uuid4()),
+        "id": str(UUID(int=number)),
         "type": resource_type,
         "owner": {
-            "rid": str(uuid4()),
+            "rid": str(UUID(int=100 + number)),
             "rtype": "device",
         },
     }
@@ -98,7 +99,7 @@ def patched_bridge(
     def bridge_client(**kwargs: object) -> httpx2.AsyncClient:
         return real_client(transport=httpx2.MockTransport(respond), **kwargs)
 
-    with patch("hueify.sse.stream.httpx2.AsyncClient", side_effect=bridge_client):
+    with patch.object(httpx2, "AsyncClient", side_effect=bridge_client):
         yield sent
 
 
@@ -145,10 +146,10 @@ class TestHandleSse:
         self,
     ) -> None:
         stream, bus, _ = make_stream()
-        rid = uuid4()
+        rid = UUID(int=2)
         event = {
             "type": "behavior_instance",
-            "id": str(uuid4()),
+            "id": str(UUID(int=1)),
             "dependees": [
                 {"level": "critical", "target": {"rid": str(rid), "rtype": "device"}}
             ],
@@ -171,20 +172,20 @@ class TestHandleSse:
     ) -> None:
         stream, bus, _ = make_stream()
         first = make_raw_event()
-        future = {**make_raw_event("future_sensor"), "new_field": 42}
-        last = make_raw_event()
+        future = {**make_raw_event("future_sensor", number=2), "new_field": 42}
+        last = make_raw_event(number=3)
         await stream._handle_sse(
             make_sse(
                 [
                     {"data": [first, future, {"type": "light"}, last]},
                     {"data": "invalid container"},
                     42,
-                    {"data": [make_raw_event()]},
+                    {"data": [make_raw_event(number=4)]},
                 ]
             )
         )
         events = [call.args[0] for call in bus.dispatch.await_args_list]
-        assert len(events) == 4
+        assert [event.id.int for event in events] == [1, 2, 3, 4]
         assert isinstance(events[0], LightEvent)
         assert type(events[1]) is HueEvent
         assert events[1].type == "future_sensor"
@@ -218,20 +219,22 @@ class TestHandleSse:
     @pytest.mark.asyncio
     async def test_dispatches_multiple_events_from_single_payload(self) -> None:
         stream, bus, _ = make_stream()
-        sse = make_sse([{"data": [make_raw_event(), make_raw_event()]}])
+        sse = make_sse([{"data": [make_raw_event(), make_raw_event(number=2)]}])
 
         await stream._handle_sse(sse)
 
-        assert bus.dispatch.call_count == 2
+        assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
 
     @pytest.mark.asyncio
     async def test_dispatches_events_from_multiple_containers(self) -> None:
         stream, bus, _ = make_stream()
-        sse = make_sse([{"data": [make_raw_event()]}, {"data": [make_raw_event()]}])
+        sse = make_sse(
+            [{"data": [make_raw_event()]}, {"data": [make_raw_event(number=2)]}]
+        )
 
         await stream._handle_sse(sse)
 
-        assert bus.dispatch.call_count == 2
+        assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
 
     @pytest.mark.asyncio
     async def test_skips_container_without_data_key(self) -> None:
@@ -240,7 +243,7 @@ class TestHandleSse:
 
         await stream._handle_sse(sse)
 
-        bus.dispatch.assert_not_called()
+        assert not bus.dispatch.called
 
     @pytest.mark.asyncio
     async def test_dispatches_unmodelled_resource_type_as_a_plain_event(self) -> None:
@@ -260,7 +263,7 @@ class TestHandleSse:
 
         await stream._handle_sse(sse)
 
-        bus.dispatch.assert_not_called()
+        assert not bus.dispatch.called
 
     @pytest.mark.asyncio
     async def test_does_not_raise_on_invalid_json(self) -> None:
@@ -269,15 +272,17 @@ class TestHandleSse:
 
         await stream._handle_sse(sse)
 
-        bus.dispatch.assert_not_called()
+        assert not bus.dispatch.called
 
     @pytest.mark.asyncio
-    async def test_does_not_raise_when_dispatch_raises(self) -> None:
+    async def test_dispatch_failure_does_not_hide_later_events(self) -> None:
         stream, bus, _ = make_stream()
-        bus.dispatch.side_effect = RuntimeError("dispatch failed")
-        sse = make_sse([{"data": [make_raw_event()]}])
+        bus.dispatch.side_effect = [RuntimeError("dispatch failed"), None]
+        sse = make_sse([{"data": [make_raw_event(), make_raw_event(number=2)]}])
 
         await stream._handle_sse(sse)
+
+        assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
 
 
 class TestRunOnce:
@@ -289,6 +294,7 @@ class TestRunOnce:
             await stream.run_once()
 
         bus.dispatch.assert_awaited_once()
+        assert bus.dispatch.await_args.args[0].id == UUID(int=1)
 
     @pytest.mark.asyncio
     async def test_marks_the_connection_open_while_consuming(self) -> None:
@@ -304,10 +310,13 @@ class TestRunOnce:
 
     @pytest.mark.asyncio
     async def test_returns_when_the_bridge_ends_the_stream(self) -> None:
-        stream, _, _ = make_stream()
+        stream, bus, connection = make_stream()
 
         with patched_bridge():
-            await stream.run_once()
+            await asyncio.wait_for(stream.run_once(), timeout=1)
+
+        assert connection.last_event_at is None
+        assert not bus.dispatch.called
 
     @pytest.mark.asyncio
     async def test_raises_on_connection_error(self) -> None:

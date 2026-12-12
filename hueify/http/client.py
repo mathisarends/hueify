@@ -5,9 +5,14 @@ import httpx2
 from pydantic import BaseModel, TypeAdapter
 
 from hueify.credentials import HueBridgeCredentials
-from hueify.models import HueApiResponse, HueRequest, ResourceIdentifier
-from hueify.models.base import _BRIDGE_READ_CONTEXT
+from hueify.models import (
+    BRIDGE_READ_CONTEXT,
+    HueApiResponse,
+    HueRequest,
+    ResourceIdentifier,
+)
 
+_HUE_API_BASE_PATH = "/clip/v2/resource"
 _WRITE_RESPONSE = TypeAdapter(HueApiResponse[ResourceIdentifier])
 
 
@@ -20,8 +25,6 @@ def _write_payload(data: BaseModel) -> dict[str, Any]:
 
 
 class HttpClient:
-    _HUE_API_BASE_PATH = "/clip/v2/resource"
-
     def __init__(
         self,
         credentials: HueBridgeCredentials,
@@ -30,7 +33,7 @@ class HttpClient:
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        self._base_url = f"https://{credentials.hue_bridge_ip}{self._HUE_API_BASE_PATH}"
+        self._base_url = f"https://{credentials.hue_bridge_ip}{_HUE_API_BASE_PATH}"
         self._headers = {
             "hue-application-key": credentials.hue_app_key,
             "Content-Type": "application/json",
@@ -53,7 +56,7 @@ class HttpClient:
         response = await self._client.get(self._url(endpoint), headers=self._headers)
         response.raise_for_status()
         return response_adapter.validate_json(
-            response.content, extra="allow", context=_BRIDGE_READ_CONTEXT
+            response.content, extra="allow", context=BRIDGE_READ_CONTEXT
         )
 
     async def post(

@@ -7,13 +7,13 @@ from uuid import UUID
 from pydantic import Field, Tag
 
 from hueify.models.base import (
-    _FALLBACK_TAG,
+    FALLBACK_TAG,
     HueModel,
     HueResource,
     MetadataUpdate,
     ResourceReference,
     ResourceType,
-    _resource_discriminator,
+    resource_discriminator,
 )
 from hueify.models.lighting import (
     AlertState,
@@ -448,10 +448,10 @@ _EventVariants = (
     | Annotated[SwitchInputConfigurationEvent, Tag("switch_input_configuration")]
     | Annotated[SmartSceneEvent, Tag("smart_scene")]
     | Annotated[GroupedLightEvent, Tag("grouped_light")]
-    | Annotated[HueEvent, Tag(_FALLBACK_TAG)]
+    | Annotated[HueEvent, Tag(FALLBACK_TAG)]
 )
 
-AnyHueEvent = Annotated[_EventVariants, _resource_discriminator(_EventVariants)]
+AnyHueEvent = Annotated[_EventVariants, resource_discriminator(_EventVariants)]
 
 
 class HueEventMessage(HueModel):

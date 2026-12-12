@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+import asyncio
+from unittest.mock import AsyncMock, patch
 
 import httpx2
 import pytest
@@ -7,10 +8,10 @@ from hueify.errors import BridgeError, HueifyError
 from hueify.onboarding.registration import register_app_key
 
 
-def response_with(payload: list) -> MagicMock:
-    response = MagicMock()
-    response.json.return_value = payload
-    return response
+def response_with(payload: list) -> httpx2.Response:
+    return httpx2.Response(
+        200, json=payload, request=httpx2.Request("POST", "https://192.168.1.50/api")
+    )
 
 
 @pytest.mark.asyncio
@@ -19,9 +20,9 @@ async def test_register_app_key_succeeds_once_the_link_button_was_pressed() -> N
         [{"success": {"username": "abc123", "clientkey": "A" * 32}}]
     )
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
-        patch(
-            "httpx2.AsyncClient.post", new_callable=AsyncMock, return_value=success
+        patch.object(asyncio, "sleep") as sleep,
+        patch.object(
+            httpx2.AsyncClient, "post", new_callable=AsyncMock, return_value=success
         ) as post,
     ):
         app = await register_app_key("192.168.1.50")
@@ -43,9 +44,10 @@ async def test_register_app_key_polls_until_the_link_button_is_pressed() -> None
     )
     success = response_with([{"success": {"username": "def456"}}])
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock),
-        patch(
-            "httpx2.AsyncClient.post",
+        patch.object(asyncio, "sleep"),
+        patch.object(
+            httpx2.AsyncClient,
+            "post",
             new_callable=AsyncMock,
             side_effect=[not_pressed, not_pressed, success],
         ) as post,
@@ -59,7 +61,9 @@ async def test_register_app_key_polls_until_the_link_button_is_pressed() -> None
 @pytest.mark.asyncio
 async def test_register_app_key_tolerates_a_bridge_without_a_client_key() -> None:
     success = response_with([{"success": {"username": "abc123"}}])
-    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock, return_value=success):
+    with patch.object(
+        httpx2.AsyncClient, "post", new_callable=AsyncMock, return_value=success
+    ):
         app = await register_app_key("192.168.1.50")
 
     assert app.client_key is None
@@ -73,9 +77,9 @@ async def test_register_app_key_times_out_after_the_link_button_is_never_pressed
         [{"error": {"type": 101, "description": "link button not pressed"}}]
     )
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock),
-        patch(
-            "httpx2.AsyncClient.post", new_callable=AsyncMock, return_value=not_pressed
+        patch.object(asyncio, "sleep"),
+        patch.object(
+            httpx2.AsyncClient, "post", new_callable=AsyncMock, return_value=not_pressed
         ),
         pytest.raises(TimeoutError, match="Link button was not pressed"),
     ):
@@ -85,8 +89,8 @@ async def test_register_app_key_times_out_after_the_link_button_is_never_pressed
 @pytest.mark.asyncio
 async def test_register_app_key_uses_a_custom_device_type() -> None:
     success = response_with([{"success": {"username": "abc123"}}])
-    with patch(
-        "httpx2.AsyncClient.post", new_callable=AsyncMock, return_value=success
+    with patch.object(
+        httpx2.AsyncClient, "post", new_callable=AsyncMock, return_value=success
     ) as post:
         await register_app_key("192.168.1.50", device_type="my-app#laptop")
 
@@ -112,9 +116,10 @@ async def test_non_link_errors_fail_immediately_with_the_original_details(
             0, {"error": {"type": 101, "description": "link button not pressed"}}
         )
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
-        patch(
-            "httpx2.AsyncClient.post",
+        patch.object(asyncio, "sleep") as sleep,
+        patch.object(
+            httpx2.AsyncClient,
+            "post",
             new_callable=AsyncMock,
             return_value=response_with(payload),
         ) as post,
@@ -136,9 +141,9 @@ async def test_http_registration_errors_are_not_retried(status):
         request=httpx2.Request("POST", "https://bridge/api"),
     )
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
-        patch(
-            "httpx2.AsyncClient.post", new_callable=AsyncMock, return_value=response
+        patch.object(asyncio, "sleep") as sleep,
+        patch.object(
+            httpx2.AsyncClient, "post", new_callable=AsyncMock, return_value=response
         ) as post,
         pytest.raises(httpx2.HTTPStatusError) as caught,
     ):
@@ -153,9 +158,10 @@ async def test_http_registration_errors_are_not_retried(status):
 @pytest.mark.parametrize("payload", [[], [{}]])
 async def test_empty_registration_results_do_not_become_link_button_timeouts(payload):
     with (
-        patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
-        patch(
-            "httpx2.AsyncClient.post",
+        patch.object(asyncio, "sleep") as sleep,
+        patch.object(
+            httpx2.AsyncClient,
+            "post",
             new_callable=AsyncMock,
             return_value=response_with(payload),
         ),

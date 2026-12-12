@@ -6,12 +6,11 @@ from hueify.models import (
     EntertainmentConfigurationUpdate,
     HueApiResponse,
     ResourceIdentifier,
+    ResourceType,
     StreamAction,
 )
-from hueify.resources.base import ResourceId, UpdateNamespace
+from hueify.resources import ResourceId, UpdateNamespace
 from hueify.retry import RetryEmitter
-
-ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE = "entertainment_configuration"
 
 
 class EntertainmentNamespace(
@@ -27,7 +26,7 @@ class EntertainmentNamespace(
         emit_retry: RetryEmitter | None = None,
     ) -> None:
         super().__init__(
-            ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE,
+            ResourceType.ENTERTAINMENT_CONFIGURATION,
             EntertainmentConfiguration,
             EntertainmentConfigurationUpdate,
             http_client,

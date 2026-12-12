@@ -2,6 +2,7 @@ from uuid import UUID
 
 import pytest
 
+from hueify.entertainment import to_stream_rgb
 from hueify.entertainment.protocol import (
     AREA_ID_LENGTH,
     CHANNEL_LENGTH,
@@ -11,7 +12,6 @@ from hueify.entertainment.protocol import (
     Frame,
     encode_frame,
     frame_length,
-    to_stream_rgb,
 )
 from hueify.models import ColorXY
 

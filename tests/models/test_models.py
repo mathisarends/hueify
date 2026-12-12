@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -22,8 +22,8 @@ from hueify.models import (
 
 
 def test_light_response_is_typed_and_preserves_new_hue_fields() -> None:
-    light_id = uuid4()
-    owner_id = uuid4()
+    light_id = UUID(int=1)
+    owner_id = UUID(int=2)
     response = HueApiResponse[Light].model_validate(
         {
             "errors": [],
@@ -61,7 +61,7 @@ def test_room_zone_and_scene_responses_use_concrete_models() -> None:
             {
                 "data": [
                     {
-                        "id": str(uuid4()),
+                        "id": str(UUID(int=1)),
                         "type": "room",
                         "metadata": {"name": "Office", "archetype": "office"},
                         "children": [],
@@ -78,7 +78,7 @@ def test_room_zone_and_scene_responses_use_concrete_models() -> None:
             {
                 "data": [
                     {
-                        "id": str(uuid4()),
+                        "id": str(UUID(int=2)),
                         "type": "zone",
                         "metadata": {"name": "Upstairs", "archetype": "upstairs"},
                         "children": [],
@@ -95,7 +95,7 @@ def test_room_zone_and_scene_responses_use_concrete_models() -> None:
             {
                 "data": [
                     {
-                        "id": str(uuid4()),
+                        "id": str(UUID(int=3)),
                         "type": "scene",
                         "metadata": {"name": "Focus"},
                         "group": {"rid": str(room.id), "rtype": "room"},
@@ -117,9 +117,9 @@ def test_room_zone_and_scene_responses_use_concrete_models() -> None:
 
 def _make_light(**overrides: object) -> Light:
     payload = {
-        "id": str(uuid4()),
+        "id": str(UUID(int=1)),
         "type": "light",
-        "owner": {"rid": str(uuid4()), "rtype": "device"},
+        "owner": {"rid": str(UUID(int=2)), "rtype": "device"},
         "metadata": {"name": "Desk", "archetype": "table_shade"},
         "on": {"on": True},
     }
@@ -153,7 +153,7 @@ def test_light_flattened_state_properties_are_none_when_sub_model_absent() -> No
 
 
 def test_grouped_light_flattened_state_properties_are_none_by_default() -> None:
-    grouped_light = GroupedLight.model_validate({"id": str(uuid4())})
+    grouped_light = GroupedLight.model_validate({"id": str(UUID(int=1))})
 
     assert grouped_light.is_on is None
     assert grouped_light.brightness is None
@@ -161,7 +161,7 @@ def test_grouped_light_flattened_state_properties_are_none_by_default() -> None:
     assert grouped_light.xy is None
 
     grouped_light = GroupedLight.model_validate(
-        {"id": str(uuid4()), "on": {"on": True}, "dimming": {"brightness": 10}}
+        {"id": str(UUID(int=1)), "on": {"on": True}, "dimming": {"brightness": 10}}
     )
 
     assert grouped_light.is_on is True
@@ -171,7 +171,7 @@ def test_grouped_light_flattened_state_properties_are_none_by_default() -> None:
 def test_light_event_flattened_state_properties_reflect_partial_payload() -> None:
     event = LightEvent.model_validate(
         {
-            "id": str(uuid4()),
+            "id": str(UUID(int=2)),
             "type": "light",
             "dimming": {"brightness": 66},
         }
@@ -186,7 +186,7 @@ def test_light_event_flattened_state_properties_reflect_partial_payload() -> Non
 def _make_message(*events: dict) -> dict:
     return {
         "creationtime": "2026-08-06T07:29:23Z",
-        "id": str(uuid4()),
+        "id": str(UUID(int=3)),
         "type": "update",
         "data": list(events),
     }
@@ -205,7 +205,7 @@ def test_event_message_parses_each_resource_type_into_its_own_model(
     resource_type: str, expected_model: type[HueEvent]
 ) -> None:
     message = HueEventMessage.model_validate(
-        _make_message({"id": str(uuid4()), "type": resource_type})
+        _make_message({"id": str(UUID(int=1)), "type": resource_type})
     )
 
     assert type(message.data[0]) is expected_model
@@ -216,8 +216,12 @@ def test_event_message_keeps_unmodelled_resource_types_generic() -> None:
     # ones arrive with firmware updates - they must not break the payload.
     message = HueEventMessage.model_validate(
         _make_message(
-            {"id": str(uuid4()), "type": "light"},
-            {"id": str(uuid4()), "type": "future_sensor", "motion": {"motion": True}},
+            {"id": str(UUID(int=1)), "type": "light"},
+            {
+                "id": str(UUID(int=2)),
+                "type": "future_sensor",
+                "motion": {"motion": True},
+            },
         )
     )
 
@@ -252,7 +256,7 @@ def test_event_message_rejects_an_event_without_an_id() -> None:
 def test_partial_entertainment_events_only_report_included_status(status, expected):
     from hueify.models import EntertainmentConfigurationEvent
 
-    payload = {"id": uuid4(), "metadata": {"name": "Renamed"}}
+    payload = {"id": UUID(int=1), "metadata": {"name": "Renamed"}}
     if status is not None:
         payload["status"] = status
     event = EntertainmentConfigurationEvent.model_validate(payload)

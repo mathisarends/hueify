@@ -13,7 +13,7 @@ from hueify.models import (
     SceneUpdate,
 )
 from hueify.resources.base import ResourceId, UpdateNamespace
-from hueify.resources.controls import Transition, _transition_to_milliseconds
+from hueify.resources.controls import Transition, transition_to_milliseconds
 
 
 class SceneNamespace(UpdateNamespace[Scene, SceneUpdate]):
@@ -49,11 +49,11 @@ class SceneNamespace(UpdateNamespace[Scene, SceneUpdate]):
         scene_id: ResourceId,
         request: SceneRecallRequest | None = None,
     ) -> HueApiResponse[ResourceIdentifier]:
-        if request is not None and not isinstance(request, SceneRecallRequest):
+        if request is None:
+            request = SceneRecallRequest()
+        elif not isinstance(request, SceneRecallRequest):
             raise TypeError("scene.recall expects SceneRecallRequest")
-        return await self._http_client.put(
-            self._resource_path(scene_id), request or SceneRecallRequest()
-        )
+        return await self._http_client.put(self._resource_path(scene_id), request)
 
     async def activate(
         self,
@@ -73,7 +73,7 @@ class SceneNamespace(UpdateNamespace[Scene, SceneUpdate]):
                     duration=(
                         None
                         if transition is None
-                        else _transition_to_milliseconds(transition)
+                        else transition_to_milliseconds(transition)
                     ),
                     dimming=(
                         None

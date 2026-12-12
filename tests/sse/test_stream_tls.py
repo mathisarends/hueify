@@ -27,7 +27,7 @@ async def tls_bridge(
 
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, BRIDGE_IP)])
-    now = datetime.now(UTC)
+    now = datetime.now(UTC)  # smelt: ignore[TST011] -- TLS uses system time.
     certificate = (
         x509.CertificateBuilder()
         .subject_name(name)
@@ -100,9 +100,7 @@ async def test_sse_connects_and_reconnects_over_tls(
         verify_ssl=verify_ssl,
     ) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
-        with patch(
-            "hueify.sse.stream.httpx2.AsyncClient", wraps=httpx2.AsyncClient
-        ) as client:
+        with patch.object(httpx2, "AsyncClient", wraps=httpx2.AsyncClient) as client:
             await hue.start_stream(timeout=2)
             async with asyncio.timeout(2):
                 for _ in range(2):

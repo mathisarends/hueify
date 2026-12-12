@@ -6,9 +6,9 @@ from enum import Enum
 from typing import Literal
 from uuid import UUID
 
-type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
-
 logger = logging.getLogger(__name__)
+
+type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
 
 
 class StreamEvent(Enum):
@@ -61,12 +61,6 @@ class RetrySubscriptions:
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
-    async def _notify(self, handler: RetryHandler, event: RetryEvent) -> None:
-        try:
-            await handler(event)
-        except Exception:
-            logger.exception("Retry handler failed for %s", event)
-
     async def close(self) -> None:
         self._handlers.clear()
         pending = self._tasks.difference((asyncio.current_task(),))
@@ -74,3 +68,10 @@ class RetrySubscriptions:
             task.cancel()
         if pending:
             await asyncio.wait(pending)
+
+    async def _notify(self, handler: RetryHandler, event: RetryEvent) -> None:
+        try:
+            await handler(event)
+        except Exception:
+            # Observer failures must not interrupt the next connection attempt.
+            logger.exception("Retry handler failed for %s", event)

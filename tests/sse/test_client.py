@@ -1,5 +1,6 @@
 import asyncio
 import time
+from functools import partial
 from unittest.mock import AsyncMock, patch
 
 import httpx2
@@ -9,7 +10,7 @@ from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
 from hueify.models import LightEvent, ResourceType
 from hueify.retry import RetryEmitter, RetryEvent
-from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy
+from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy, client
 
 # Keeps the supervisor's backoff below a millisecond so tests stay fast.
 INSTANT_RETRY = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
@@ -208,6 +209,24 @@ class TestLifecycle:
 
 
 class TestStartWithTimeout:
+    @pytest.mark.asyncio
+    async def test_falsy_policy_still_stops_after_the_requested_limit(self) -> None:
+        class NoRetries(ReconnectPolicy):
+            def __bool__(self) -> bool:
+                return False
+
+        events = make_events(NoRetries(max_retries=0))
+        try:
+            with patch.object(
+                events._stream, "run_once", side_effect=httpx2.ConnectError("offline")
+            ) as connect:
+                with pytest.raises(httpx2.ConnectError, match="offline"):
+                    await events.start(timeout=1)
+                assert not events.running
+                connect.assert_awaited_once()
+        finally:
+            await events.stop()
+
     @pytest.mark.asyncio
     async def test_returns_once_the_connection_is_open(self) -> None:
         events = make_events()
@@ -509,27 +528,37 @@ class TestReconnecting:
 
     @pytest.mark.asyncio
     async def test_retry_count_resets_on_recovery_and_auth_failure_emits_no_retry(self):
-        retried = []
-        credentials = HueBridgeCredentials(
-            hue_bridge_ip="127.0.0.1", hue_app_key="a" * 40
-        )
-        events = EventStream(credentials, INSTANT_RETRY, emit_retry=retried.append)
+        retried: list[RetryEvent] = []
+        events = make_events(INSTANT_RETRY, emit_retry=retried.append)
         attempts = 0
 
-        async def reconnect():
+        def respond(request: httpx2.Request) -> httpx2.Response:
             nonlocal attempts
             attempts += 1
+            if attempts <= 2:
+                raise httpx2.ConnectError("disconnected", request=request)
             if attempts == 3:
-                await events._connection.opened()
-            if attempts == 4:
-                raise StreamAuthenticationError("rejected")
-            raise httpx2.ConnectError("disconnected")
+                return httpx2.Response(
+                    200,
+                    headers={"Content-Type": "text/event-stream"},
+                    content=b": hello\n\n",
+                )
+            return httpx2.Response(401)
 
-        with patch.object(events._stream, "run_once", reconnect):
-            await events.start()
-            async with asyncio.timeout(1):
-                await events._task
-            await events.stop()
+        client_factory = partial(
+            httpx2.AsyncClient, transport=httpx2.MockTransport(respond)
+        )
+        with patch.object(httpx2, "AsyncClient", client_factory):
+            try:
+                await events.start()
+                async with asyncio.timeout(1):
+                    while events.running:
+                        await asyncio.sleep(0)
+                assert isinstance(events.last_error, StreamAuthenticationError)
+            finally:
+                await events.stop()
+
+        assert attempts == 4
         assert [event.attempt for event in retried] == [1, 2, 1]
         assert all(event.max_retries is None for event in retried)
 
@@ -627,8 +656,8 @@ class TestBackoffReset:
 
         with (
             patch.object(events._stream, "run_once", new=AsyncMock(side_effect=flaky)),
-            patch("hueify.sse.client.time", new=fake_time),
-            patch("hueify.sse.client.asyncio", new=fake_asyncio),
+            patch.object(client, "time", new=fake_time),
+            patch.object(client, "asyncio", new=fake_asyncio),
         ):
             await events.start()
             await asyncio.wait_for(reached_fourth_attempt.wait(), timeout=1)

@@ -7,6 +7,23 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Breaking
+
+- Several low-level entertainment constants moved or became private. See the
+  [import changes](docs/migration.md#entertainment-constants). Existing imports
+  from `hueify` and `hueify.entertainment` continue to work.
+
+### Added
+
+- Import `to_stream_rgb` directly from `hueify.entertainment`.
+- Smelt checks package dependencies, public imports and test quality in CI
+  and in the local pre-commit hook.
+
+### Fixed
+
+- Scene recall and SSE reconnection now keep explicitly supplied request and
+  policy objects even when they evaluate to false.
+
 ## 0.11.0 - 2026-12-05
 
 ### Breaking

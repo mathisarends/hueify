@@ -33,13 +33,13 @@ from hueify.resources import (
 )
 from hueify.retry import RetryHandler, RetrySubscriptions, StreamEvent
 from hueify.sse import (
+    DEFAULT_EVENT_QUEUE_SIZE,
     ConnectionHandler,
     EventHandler,
     EventResourceType,
     EventStream,
     ReconnectPolicy,
 )
-from hueify.sse.queue import DEFAULT_EVENT_QUEUE_SIZE
 
 
 class Hueify:

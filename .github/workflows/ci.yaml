@@ -35,5 +35,8 @@ jobs:
       - name: Run ruff formatter check
         run: uv run --no-sync ruff format --check .
 
+      - name: Check architecture and test quality with Smelt
+        run: uv run --no-sync smelt check --fail-on warning --format github
+
       - name: Run tests
         run: uv run --no-sync pytest

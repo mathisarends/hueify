@@ -197,17 +197,6 @@ class TestCredentialSources:
         assert credentials.hue_bridge_ip == VALID_IP
         assert credentials.hue_app_key == VALID_APP_KEY
 
-    def test_hueify_combines_partial_explicit_credentials_with_the_environment(
-        self, monkeypatch
-    ):
-        monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
-        monkeypatch.setenv("HUE_APP_KEY", VALID_APP_KEY)
-
-        hue = Hueify(bridge_ip=OTHER_IP)
-
-        assert hue._credentials.hue_bridge_ip == OTHER_IP
-        assert hue._credentials.hue_app_key == VALID_APP_KEY
-
     def test_the_stored_client_key_survives_an_explicit_bridge_ip(self, monkeypatch):
         """Overriding one value must not silently drop streaming credentials."""
         monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)

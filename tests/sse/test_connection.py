@@ -100,7 +100,7 @@ class TestWaitConnected:
 
         await connection.opened()
 
-        assert await waiting is True
+        assert await asyncio.wait_for(waiting, timeout=2) is True
 
     @pytest.mark.asyncio
     async def test_waits_again_after_the_connection_drops(self) -> None:

@@ -6,7 +6,6 @@ import os
 import struct
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from enum import IntEnum
 from typing import Self
 
@@ -15,6 +14,13 @@ from hueify.entertainment.crypto import (
     RecordProtection,
     SessionKeys,
 )
+from hueify.entertainment.records import (
+    DTLS_1_2,
+    HandshakeMessage,
+    Record,
+    parse_handshake_messages,
+    parse_records,
+)
 from hueify.errors import EntertainmentAuthenticationError, EntertainmentError
 from hueify.retry import HandshakePhase
 
@@ -22,17 +28,12 @@ logger = logging.getLogger(__name__)
 
 ENTERTAINMENT_PORT = 2100
 
-DTLS_1_2 = 0xFEFD
-
 CIPHER_SUITE = b"\x00\xa8"
 
-RECORD_HEADER_LENGTH = 13
-HANDSHAKE_HEADER_LENGTH = 12
-
-_FLIGHT_TIMEOUT = 1.0
+_FLIGHT_TIMEOUT_SECONDS = 1.0
 
 _FLIGHT_ATTEMPTS = 4
-_SERVER_FINISHED_TIMEOUT = 1.0
+_SERVER_FINISHED_TIMEOUT_SECONDS = 1.0
 _RANDOM_LENGTH = 32
 _NO_SESSION_ID = b"\x00"
 _NULL_COMPRESSION_METHOD = b"\x01\x00"
@@ -79,73 +80,6 @@ _ALERT_DESCRIPTIONS = {
 _AUTHENTICATION_ALERTS = frozenset({20, 40, 47, 51, 71, 115})
 
 
-@dataclass(frozen=True, slots=True)
-class Record:
-    content_type: int
-    epoch: int
-    sequence: int
-    fragment: bytes
-
-
-@dataclass(frozen=True, slots=True)
-class HandshakeMessage:
-    type: int
-    message_seq: int
-    body: bytes
-    raw: bytes
-
-
-def parse_records(datagram: bytes) -> list[Record]:
-    records: list[Record] = []
-    offset = 0
-    while offset + RECORD_HEADER_LENGTH <= len(datagram):
-        length = int.from_bytes(datagram[offset + 11 : offset + 13], "big")
-        start = offset + RECORD_HEADER_LENGTH
-        end = start + length
-        if end > len(datagram):
-            logger.debug("Discarding a truncated DTLS record of %d bytes", length)
-            break
-        records.append(
-            Record(
-                content_type=datagram[offset],
-                epoch=int.from_bytes(datagram[offset + 3 : offset + 5], "big"),
-                sequence=int.from_bytes(datagram[offset + 5 : offset + 11], "big"),
-                fragment=datagram[start:end],
-            )
-        )
-        offset = end
-    return records
-
-
-def parse_handshake_messages(fragment: bytes) -> list[HandshakeMessage]:
-    messages: list[HandshakeMessage] = []
-    offset = 0
-    while offset + HANDSHAKE_HEADER_LENGTH <= len(fragment):
-        length = int.from_bytes(fragment[offset + 1 : offset + 4], "big")
-        fragment_offset = int.from_bytes(fragment[offset + 6 : offset + 9], "big")
-        fragment_length = int.from_bytes(fragment[offset + 9 : offset + 12], "big")
-        if fragment_offset != 0 or fragment_length != length:
-            raise EntertainmentError(
-                "The bridge fragmented its DTLS handshake, which hueify does not "
-                "reassemble"
-            )
-
-        end = offset + HANDSHAKE_HEADER_LENGTH + length
-        if end > len(fragment):
-            logger.debug("Discarding a truncated handshake message")
-            break
-        messages.append(
-            HandshakeMessage(
-                type=fragment[offset],
-                message_seq=int.from_bytes(fragment[offset + 4 : offset + 6], "big"),
-                body=fragment[offset + HANDSHAKE_HEADER_LENGTH : end],
-                raw=fragment[offset:end],
-            )
-        )
-        offset = end
-    return messages
-
-
 class DtlsPskConnection:
     """A DTLS 1.2 PSK connection to the entertainment endpoint."""
 
@@ -170,20 +104,11 @@ class DtlsPskConnection:
         self._receive_message_seq = 0
         self._pending_handshakes: dict[int, HandshakeMessage] = {}
         self._transcript = bytearray()
-        self._keys: SessionKeys | None = None
         self._protection: RecordProtection | None = None
         self._server_protection: RecordProtection | None = None
         self._closed = False
         self._error: Exception | None = None
         self._watcher: asyncio.Task[None] | None = None
-
-    @property
-    def _peer(self) -> str:
-        peername = self._transport.get_extra_info("peername")
-        if isinstance(peername, tuple):
-            host, port, *_ = peername
-            return f"{host}:{port}"
-        return "the bridge"
 
     @classmethod
     async def connect(
@@ -235,14 +160,22 @@ class DtlsPskConnection:
             self._watcher = None
         self._transport.close()
 
+    @property
+    def _peer(self) -> str:
+        peername = self._transport.get_extra_info("peername")
+        if isinstance(peername, tuple):
+            host, port, *_ = peername
+            return f"{host}:{port}"
+        return "the bridge"
+
     async def _handshake(self) -> None:
         client_random = _handshake_random()
         cookie = await self._request_cookie(client_random)
         server_random = await self._exchange_hello(client_random, cookie)
 
-        self._keys = SessionKeys.derive(self._psk, client_random, server_random)
-        resend = self._send_client_flight()
-        await self._verify_server_finished(resend)
+        keys = SessionKeys.derive(self._psk, client_random, server_random)
+        resend = self._send_client_flight(keys)
+        await self._verify_server_finished(keys, resend)
         logger.debug("DTLS handshake complete")
 
     async def _request_cookie(self, client_random: bytes) -> bytes:
@@ -282,22 +215,20 @@ class DtlsPskConnection:
         )
         return _parse_server_random(messages[HandshakeType.SERVER_HELLO].body)
 
-    def _send_client_flight(self) -> _SendFlight:
-        assert self._keys is not None
-
+    def _send_client_flight(self, keys: SessionKeys) -> _SendFlight:
         key_exchange = self._send_handshake(
             HandshakeType.CLIENT_KEY_EXCHANGE, _client_key_exchange(self._identity)
         )
         self._send_record(ContentType.CHANGE_CIPHER_SPEC, b"\x01")
 
-        self._protection = self._keys.client_protection()
-        self._server_protection = self._keys.server_protection()
+        self._protection = keys.client_protection()
+        self._server_protection = keys.server_protection()
         self._epoch += 1
         self._send_sequences[self._epoch] = 0
 
         finished = self._send_handshake(
             HandshakeType.FINISHED,
-            self._keys.client_finished(bytes(self._transcript)),
+            keys.client_finished(bytes(self._transcript)),
         )
 
         def resend() -> None:
@@ -309,17 +240,21 @@ class DtlsPskConnection:
 
         return resend
 
-    async def _verify_server_finished(self, resend: _SendFlight) -> None:
-        assert self._keys is not None
-        expected = self._keys.server_finished(bytes(self._transcript))
+    async def _verify_server_finished(
+        self, keys: SessionKeys, resend: _SendFlight
+    ) -> None:
+        expected = keys.server_finished(bytes(self._transcript))
         for attempt in range(_FLIGHT_ATTEMPTS):
             if attempt:
                 self._notify_retry("server_finished", attempt)
                 resend()
             try:
-                async with asyncio.timeout(_SERVER_FINISHED_TIMEOUT * 2**attempt):
+                async with asyncio.timeout(
+                    _SERVER_FINISHED_TIMEOUT_SECONDS * 2**attempt
+                ):
                     while True:
-                        messages = self._read_handshake(await self._receive())
+                        datagram = await self._receive()
+                        messages = self._read_handshake(datagram)
                         finished = messages.get(HandshakeType.FINISHED)
                         if finished is None:
                             continue
@@ -353,16 +288,18 @@ class DtlsPskConnection:
                 self._notify_retry(phase, attempt)
             send()
             try:
-                async with asyncio.timeout(_FLIGHT_TIMEOUT * 2**attempt):
+                async with asyncio.timeout(_FLIGHT_TIMEOUT_SECONDS * 2**attempt):
                     while not wanted <= collected.keys():
-                        collected.update(self._read_handshake(await self._receive()))
+                        datagram = await self._receive()
+                        collected.update(self._read_handshake(datagram))
                 return collected
             except TimeoutError:
+                names = sorted(_name(message) for message in wanted)
                 logger.debug(
                     "DTLS flight %d/%d timed out waiting for %s",
                     attempt + 1,
                     _FLIGHT_ATTEMPTS,
-                    ", ".join(sorted(_name(message) for message in wanted)),
+                    ", ".join(names),
                 )
 
         raise EntertainmentError(
@@ -484,6 +421,7 @@ class DtlsPskConnection:
         except asyncio.CancelledError:
             raise
         except Exception as error:
+            # A failed receiver can no longer detect alerts. Surface the failure on send.
             self._error = error
             self._closed = True
             logger.info("The bridge ended the entertainment stream: %s", error)

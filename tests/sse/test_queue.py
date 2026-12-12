@@ -47,7 +47,7 @@ async def test_full_queue_waits_without_dropping_events(caplog):
         worker = asyncio.create_task(queue.run())
         async with asyncio.timeout(1):
             await blocked
-            await queue._queue.join()
+            await queue.join()
         assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
     finally:
         blocked.cancel()
@@ -176,12 +176,12 @@ async def test_dispatch_failure_does_not_stop_later_events():
     worker = asyncio.create_task(queue.run())
     try:
         async with asyncio.timeout(1):
-            await queue._queue.join()
+            await queue.join()
         assert bus.dispatch.await_count == 2
     finally:
         worker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await worker
+            await asyncio.wait_for(worker, timeout=1)
 
 
 @pytest.mark.asyncio

@@ -33,6 +33,18 @@ def sent_recall(client: AsyncMock) -> dict:
 
 
 @pytest.mark.asyncio
+async def test_recall_preserves_an_explicit_falsy_request(client: AsyncMock) -> None:
+    class FalsyRequest(SceneRecallRequest):
+        def __bool__(self) -> bool:
+            return False
+
+    request = FalsyRequest(recall={"action": "static"})
+    await SceneNamespace(client).recall(SCENE_ID, request)
+
+    assert sent_recall(client) == {"recall": {"action": "static"}}
+
+
+@pytest.mark.asyncio
 async def test_activate_recalls_the_scene_as_it_was_stored(client: AsyncMock) -> None:
     await SceneNamespace(client).activate(SCENE_ID)
 

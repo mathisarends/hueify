@@ -1,4 +1,5 @@
 import asyncio
+import random
 import ssl
 from unittest.mock import AsyncMock, patch
 
@@ -51,7 +52,7 @@ async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> No
                 "run_once",
                 side_effect=httpx2.ConnectError("offline"),
             ) as connect,
-            patch("hueify.sse.retry.random.uniform", return_value=0),
+            patch.object(random, "uniform", return_value=0),
         ):
             async with asyncio.timeout(1):
                 with pytest.raises(httpx2.ConnectError, match="offline"):
@@ -134,9 +135,7 @@ async def test_rest_configuration_reaches_the_http_client_and_transport_is_close
 
     transport = RecordingTransport()
     tls = ssl.create_default_context()
-    with patch(
-        "hueify.http.client.httpx2.AsyncClient", wraps=httpx2.AsyncClient
-    ) as client:
+    with patch.object(httpx2, "AsyncClient", wraps=httpx2.AsyncClient) as client:
         async with Hueify(
             bridge_ip=VALID_IP,
             app_key=VALID_APP_KEY,
@@ -324,14 +323,24 @@ async def test_off_is_reexposed_on_hueify_and_stops_further_dispatches() -> None
 
 
 @pytest.mark.asyncio
-async def test_without_explicit_credentials_falls_back_to_settings(
+@pytest.mark.parametrize("explicit_ip", [None, "192.168.1.10"])
+async def test_bridge_requests_use_settings_for_missing_credentials(
     monkeypatch,
+    explicit_ip: str | None,
 ) -> None:
     monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
     monkeypatch.setenv("HUE_APP_KEY", VALID_APP_KEY)
+    requests = []
 
-    hue = Hueify()
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={"data": []})
 
-    assert hue._credentials.hue_bridge_ip == VALID_IP
-    assert hue._credentials.hue_app_key == VALID_APP_KEY
-    await hue.close()
+    async with Hueify(
+        bridge_ip=explicit_ip, transport=httpx2.MockTransport(respond)
+    ) as hue:
+        await hue.lights.list()
+
+    [request] = requests
+    assert request.url.host == (explicit_ip or VALID_IP)
+    assert request.headers["hue-application-key"] == VALID_APP_KEY

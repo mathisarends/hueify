@@ -1,5 +1,19 @@
 # Migration guide
 
+## After `v0.11.0`
+
+### Entertainment constants
+
+Code that uses the package exports needs no changes. For direct imports from
+implementation modules, use the following replacements.
+
+| Previous import under `hueify.entertainment` | Replacement |
+| --- | --- |
+| `namespace.ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE` | `ResourceType.ENTERTAINMENT_CONFIGURATION` from `hueify` |
+| `dtls.RECORD_HEADER_LENGTH` and `dtls.HANDSHAKE_HEADER_LENGTH` | The same names in `hueify.entertainment.records` for low-level packet inspection |
+| `protocol.BLACK` | `to_stream_rgb("black")` from `hueify.entertainment` |
+| `protocol.PROTOCOL_NAME` and `protocol.PROTOCOL_VERSION` | Use `hueify.entertainment.encode_frame` to write the HueStream v2 header |
+
 ## From `v0.10.0` to `v0.11.0`
 
 If you are upgrading from `0.9.0`, apply the

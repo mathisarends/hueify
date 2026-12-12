@@ -1,8 +1,11 @@
-from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+import json
+from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID
 
 import httpx2
 import pytest
+import pytest_asyncio
 from pydantic import TypeAdapter, ValidationError
 
 from hueify.credentials import HueBridgeCredentials
@@ -19,14 +22,18 @@ def credentials() -> HueBridgeCredentials:
 
 
 @pytest.fixture
-def http_client(credentials: HueBridgeCredentials) -> HttpClient:
-    return HttpClient(credentials=credentials)
+def respond() -> Mock:
+    return Mock(return_value=httpx2.Response(200, json=write_response()))
 
 
-def response_with(payload: dict) -> httpx2.Response:
-    return httpx2.Response(
-        200, json=payload, request=httpx2.Request("GET", f"https://{VALID_IP}")
-    )
+@pytest_asyncio.fixture
+async def http_client(
+    credentials: HueBridgeCredentials, respond: Mock
+) -> AsyncIterator[HttpClient]:
+    async with HttpClient(
+        credentials, transport=httpx2.MockTransport(respond)
+    ) as client:
+        yield client
 
 
 def light_response() -> dict:
@@ -34,9 +41,9 @@ def light_response() -> dict:
         "errors": [],
         "data": [
             {
-                "id": str(uuid4()),
+                "id": str(UUID(int=1)),
                 "type": "light",
-                "owner": {"rid": str(uuid4()), "rtype": "device"},
+                "owner": {"rid": str(UUID(int=2)), "rtype": "device"},
                 "metadata": {"name": "Desk", "archetype": "table_shade"},
                 "on": {"on": True},
                 "new_hue_field": {"preserved": True},
@@ -48,79 +55,82 @@ def light_response() -> dict:
 def write_response(resource_type: ResourceType = ResourceType.LIGHT) -> dict:
     return {
         "errors": [],
-        "data": [{"rid": str(uuid4()), "rtype": resource_type.value}],
+        "data": [{"rid": str(UUID(int=1)), "rtype": resource_type.value}],
     }
 
 
-def test_base_url_and_headers(http_client: HttpClient) -> None:
-    assert http_client._base_url == f"https://{VALID_IP}/clip/v2/resource"
-    assert http_client._headers["hue-application-key"] == VALID_APP_KEY
-    assert http_client._headers["Content-Type"] == "application/json"
+@pytest.mark.asyncio
+async def test_base_url_and_headers(http_client: HttpClient, respond: Mock) -> None:
+    respond.return_value = httpx2.Response(200, json=light_response())
+    await http_client.get("", TypeAdapter(HueApiResponse[Light]))
+
+    request = respond.call_args.args[0]
+    assert str(request.url) == f"https://{VALID_IP}/clip/v2/resource"
+    assert request.headers["hue-application-key"] == VALID_APP_KEY
+    assert request.headers["Content-Type"] == "application/json"
 
 
 @pytest.mark.asyncio
 async def test_get_returns_typed_resource_and_preserves_extra_fields(
     http_client: HttpClient,
+    respond: Mock,
 ) -> None:
-    with patch.object(http_client._client, "get", new_callable=AsyncMock) as get:
-        get.return_value = response_with(light_response())
+    respond.return_value = httpx2.Response(200, json=light_response())
 
-        result = await http_client.get("light/id", TypeAdapter(HueApiResponse[Light]))
+    result = await http_client.get("light/id", TypeAdapter(HueApiResponse[Light]))
 
     assert isinstance(result.data[0], Light)
     assert result.data[0].model_extra == {"new_hue_field": {"preserved": True}}
-    assert get.await_args is not None
-    assert get.await_args.kwargs["headers"]["hue-application-key"] == VALID_APP_KEY
-    assert get.await_args.args[0].endswith("/clip/v2/resource/light/id")
+    request = respond.call_args.args[0]
+    assert request.method == "GET"
+    assert request.headers["hue-application-key"] == VALID_APP_KEY
+    assert request.url.path == "/clip/v2/resource/light/id"
 
 
 @pytest.mark.asyncio
-async def test_get_raises_on_http_error(http_client: HttpClient) -> None:
-    response = MagicMock()
-    response.raise_for_status.side_effect = httpx2.HTTPStatusError(
-        "not found", request=MagicMock(), response=MagicMock()
-    )
-    with patch.object(http_client._client, "get", new_callable=AsyncMock) as get:
-        get.return_value = response
+async def test_get_raises_on_http_error(http_client: HttpClient, respond: Mock) -> None:
+    respond.return_value = httpx2.Response(404)
 
-        with pytest.raises(httpx2.HTTPStatusError):
-            await http_client.get("light/missing", TypeAdapter(HueApiResponse[Light]))
+    with pytest.raises(httpx2.HTTPStatusError) as caught:
+        await http_client.get("light/missing", TypeAdapter(HueApiResponse[Light]))
+
+    assert caught.value.response.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_put_serializes_typed_request_and_returns_typed_identifiers(
     http_client: HttpClient,
+    respond: Mock,
 ) -> None:
     update = LightUpdate(on=OnState(on=True))
-    with patch.object(http_client._client, "put", new_callable=AsyncMock) as put:
-        put.return_value = response_with(write_response())
 
-        result = await http_client.put("light/id", update)
+    result = await http_client.put("light/id", update)
 
-    assert put.await_args is not None
-    assert put.await_args.kwargs["json"] == {"on": {"on": True}}
+    request = respond.call_args.args[0]
+    assert request.method == "PUT"
+    assert json.loads(request.content) == {"on": {"on": True}}
     assert result.data[0].rtype is ResourceType.LIGHT
 
 
 @pytest.mark.asyncio
-async def test_post_uses_collection_endpoint(http_client: HttpClient) -> None:
+async def test_post_uses_collection_endpoint(
+    http_client: HttpClient, respond: Mock
+) -> None:
     update = LightUpdate(on=OnState(on=True))
-    with patch.object(http_client._client, "post", new_callable=AsyncMock) as post:
-        post.return_value = response_with(write_response())
+    await http_client.post("light", update)
 
-        await http_client.post("light", update)
-
-    assert post.await_args is not None
-    assert post.await_args.args[0].endswith("/clip/v2/resource/light")
+    request = respond.call_args.args[0]
+    assert request.method == "POST"
+    assert request.url.path == "/clip/v2/resource/light"
 
 
 @pytest.mark.asyncio
-async def test_delete_returns_typed_identifiers(http_client: HttpClient) -> None:
-    with patch.object(http_client._client, "delete", new_callable=AsyncMock) as delete:
-        delete.return_value = response_with(write_response())
+async def test_delete_returns_typed_identifiers(
+    http_client: HttpClient, respond: Mock
+) -> None:
+    result = await http_client.delete("light/id")
 
-        result = await http_client.delete("light/id")
-
+    assert respond.call_args.args[0].method == "DELETE"
     assert result.data[0].rtype is ResourceType.LIGHT
 
 
@@ -137,36 +147,29 @@ async def test_delete_returns_typed_identifiers(http_client: HttpClient) -> None
 )
 async def test_invalid_responses_are_rejected_before_returning_data(
     http_client: HttpClient,
+    respond: Mock,
     method: str,
     status: int,
     body: bytes,
     error: type[Exception],
 ) -> None:
-    response = httpx2.Response(
-        status,
-        content=body,
-        request=httpx2.Request(
-            method.upper(), f"https://{VALID_IP}/clip/v2/resource/light"
-        ),
-    )
+    respond.return_value = httpx2.Response(status, content=body)
     args = []
     if method == "get":
         args.append(TypeAdapter(HueApiResponse[Light]))
     elif method != "delete":
         args.append(LightUpdate(on=OnState(on=True)))
 
-    with patch.object(http_client._client, method, new_callable=AsyncMock) as request:
-        request.return_value = response
-        with pytest.raises(error):
-            await getattr(http_client, method)("light", *args)
+    with pytest.raises(error):
+        await getattr(http_client, method)("light", *args)
 
 
 @pytest.mark.asyncio
 async def test_context_manager_closes_client(
     credentials: HueBridgeCredentials,
 ) -> None:
-    with patch.object(httpx2.AsyncClient, "aclose", new_callable=AsyncMock) as close:
-        async with HttpClient(credentials=credentials):
-            pass
+    transport = AsyncMock(spec=httpx2.AsyncBaseTransport)
+    async with HttpClient(credentials, transport=transport):
+        transport.aclose.assert_not_awaited()
 
-    close.assert_awaited_once()
+    assert transport.aclose.await_count == 1

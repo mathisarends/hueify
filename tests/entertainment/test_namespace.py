@@ -1,5 +1,5 @@
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID
 
 import pytest
 
@@ -15,7 +15,7 @@ from hueify.models import (
     StreamingStatus,
 )
 
-AREA_ID = uuid4()
+AREA_ID = UUID(int=1)
 CLIENT_KEY = "0123456789abcdef0123456789abcdef"
 
 

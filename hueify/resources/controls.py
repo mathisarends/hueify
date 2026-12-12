@@ -23,6 +23,18 @@ from hueify.resources.base import ResourceId
 
 type Transition = float | timedelta
 
+
+def transition_to_milliseconds(transition: Transition) -> int:
+    seconds = (
+        transition.total_seconds()
+        if isinstance(transition, timedelta)
+        else float(transition)
+    )
+    if not isfinite(seconds) or seconds < 0:
+        raise ValueError("A transition must be finite and cannot be negative")
+    return round(seconds * 1000)
+
+
 _DEFAULT_BRIGHTNESS_STEP = 10.0
 _IDENTIFY_ALERT_ACTION = "breathe"
 
@@ -54,20 +66,9 @@ def _build_light_update(
         dynamics=(
             None
             if transition is None
-            else DynamicsState(duration=_transition_to_milliseconds(transition))
+            else DynamicsState(duration=transition_to_milliseconds(transition))
         ),
     )
-
-
-def _transition_to_milliseconds(transition: Transition) -> int:
-    seconds = (
-        transition.total_seconds()
-        if isinstance(transition, timedelta)
-        else float(transition)
-    )
-    if not isfinite(seconds) or seconds < 0:
-        raise ValueError("A transition must be finite and cannot be negative")
-    return round(seconds * 1000)
 
 
 class LightCommands(ABC):
@@ -81,10 +82,12 @@ class LightCommands(ABC):
     @abstractmethod
     async def apply(
         self, resource_id: ResourceId, update: LightUpdate
-    ) -> HueApiResponse[ResourceIdentifier]: ...
+    ) -> HueApiResponse[ResourceIdentifier]:
+        """Send a partial update to the target light or grouped light."""
 
     @abstractmethod
-    async def is_on(self, resource_id: ResourceId) -> bool: ...
+    async def is_on(self, resource_id: ResourceId) -> bool:
+        """Read the current power state of the target from the bridge."""
 
     async def set_state(
         self,
@@ -242,7 +245,7 @@ class LightCommands(ABC):
                     signal=signal,
                     duration=None
                     if duration is None
-                    else _transition_to_milliseconds(duration),
+                    else transition_to_milliseconds(duration),
                     color=None if not colors else [ColorState(xy=xy) for xy in colors],
                 )
             ),

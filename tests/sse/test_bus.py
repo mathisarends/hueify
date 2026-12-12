@@ -1,6 +1,6 @@
 import asyncio
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID
 
 import pytest
 
@@ -10,7 +10,7 @@ from hueify.sse import EventBus
 
 def light_event(brightness: float = 80.0) -> LightEvent:
     return LightEvent(
-        id=uuid4(),
+        id=UUID(int=1),
         type=ResourceType.LIGHT,
         dimming={"brightness": brightness},
     )
@@ -46,7 +46,7 @@ class TestSubscribe:
         bus = EventBus()
         handler = AsyncMock()
         bus.on("*", handler)
-        event = SceneEvent(id=uuid4(), type=ResourceType.SCENE)
+        event = SceneEvent(id=UUID(int=2), type=ResourceType.SCENE)
 
         await bus.dispatch(event)
 
@@ -65,8 +65,20 @@ class TestUnsubscribe:
 
         handler.assert_not_awaited()
 
-    def test_unknown_subscription_does_not_raise(self) -> None:
-        EventBus().off(ResourceType.LIGHT, AsyncMock())
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", [ResourceType.LIGHT, ResourceType.SCENE])
+    async def test_removing_an_unknown_handler_preserves_subscriptions(
+        self, kind: ResourceType
+    ) -> None:
+        bus = EventBus()
+        handler = AsyncMock()
+        event = light_event()
+        bus.on(ResourceType.LIGHT, handler)
+
+        bus.off(kind, AsyncMock())
+        await bus.dispatch(event)
+
+        handler.assert_awaited_once_with(event)
 
 
 class TestDispatch:

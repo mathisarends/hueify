@@ -1,3 +1,6 @@
+import random
+from unittest.mock import patch
+
 from hueify.sse.retry import Backoff, ReconnectPolicy
 
 
@@ -15,12 +18,10 @@ class TestBackoff:
     def test_delays_grow_exponentially(self) -> None:
         backoff = make_backoff()
 
-        delays = [backoff.next_delay() for _ in range(4)]
+        with patch.object(random, "uniform", side_effect=lambda low, high: high):
+            delays = [backoff.next_delay() for _ in range(5)]
 
-        assert all(
-            ceiling / 2 <= delay <= ceiling
-            for delay, ceiling in zip(delays, [1.0, 2.0, 4.0, 8.0], strict=True)
-        )
+        assert delays == [1.0, 2.0, 4.0, 8.0, 8.0]
 
     def test_delays_never_exceed_the_ceiling(self) -> None:
         backoff = make_backoff()
@@ -37,9 +38,11 @@ class TestBackoff:
         assert min(delays) >= 0.5
 
     def test_delays_are_jittered(self) -> None:
-        delays = {make_backoff().next_delay() for _ in range(20)}
+        with patch.object(random, "uniform", side_effect=[0.0, 0.25, 0.5]) as jitter:
+            delays = [make_backoff().next_delay() for _ in range(3)]
 
-        assert len(delays) > 1
+        assert delays == [0.5, 0.75, 1.0]
+        jitter.assert_called_with(0, 0.5)
 
     def test_reset_starts_over_at_the_shortest_delay(self) -> None:
         backoff = make_backoff()

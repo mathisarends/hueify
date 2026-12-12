@@ -293,8 +293,12 @@ async def test_update_puts_to_the_specific_group_endpoint() -> None:
 async def test_delete_removes_the_specific_group_endpoint() -> None:
     client = bridge()
 
-    await RoomNamespace(client).delete(ROOM_ID)
+    response = HueApiResponse[ResourceIdentifier](
+        data=[ResourceIdentifier(rid=ROOM_ID, rtype=ResourceType.ROOM)]
+    )
+    client.delete.return_value = response
 
+    assert await RoomNamespace(client).delete(ROOM_ID) is response
     client.delete.assert_awaited_once_with(f"room/{ROOM_ID}")
 
 

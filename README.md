@@ -610,6 +610,25 @@ async def on_area(event: EntertainmentConfigurationEvent) -> None:
 
 Runnable scripts for each use case live in [examples/](examples/).
 
+## Development
+
+Install the development tools and the optional dependencies for the full test
+suite with `uv sync --locked --extra entertainment`. The tests use simulated
+bridges and local sockets. No Hue credentials or hardware are needed.
+
+```bash
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked smelt check --fail-on warning
+uv run --locked --extra entertainment pytest
+```
+
+[Smelt](smelt.yml) checks package boundaries, imports and test quality.
+`uv run --locked pre-commit install` enables the staged checks locally.
+To install the matching agent skill and offline reference in this checkout,
+run `uv run --locked smelt skill install`. Refresh it with `--force` after
+upgrading the pinned CLI.
+
 ## License
 
 [MIT](LICENSE)

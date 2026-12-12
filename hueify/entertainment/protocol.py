@@ -5,14 +5,14 @@ from uuid import UUID
 from hueify.color import Color, to_rgb, xy_to_rgb
 from hueify.models import ColorXY
 
-PROTOCOL_NAME = b"HueStream"
-PROTOCOL_VERSION = b"\x02\x00"
-
 HEADER_LENGTH = 16
 AREA_ID_LENGTH = 36
 CHANNEL_LENGTH = 7
 
 MAX_CHANNELS = 20
+
+_PROTOCOL_NAME = b"HueStream"
+_PROTOCOL_VERSION = b"\x02\x00"
 
 _UINT16_MAX = 0xFFFF
 _UINT8_MAX = 0xFF
@@ -26,7 +26,7 @@ class ColorSpace(IntEnum):
     XY_BRIGHTNESS = 0x01
 
 
-BLACK: Rgb = (0.0, 0.0, 0.0)
+_BLACK: Rgb = (0.0, 0.0, 0.0)
 
 
 class Frame:
@@ -34,7 +34,7 @@ class Frame:
 
     def __init__(self, channel_ids: Iterable[int]) -> None:
         self._colors: dict[int, Rgb] = {
-            _validated_channel_id(channel_id): BLACK for channel_id in channel_ids
+            _validated_channel_id(channel_id): _BLACK for channel_id in channel_ids
         }
 
     @property
@@ -61,7 +61,7 @@ class Frame:
         self._colors = dict.fromkeys(self._colors, rgb)
 
     def clear(self) -> None:
-        self._colors = dict.fromkeys(self._colors, BLACK)
+        self._colors = dict.fromkeys(self._colors, _BLACK)
 
     def colors(self) -> Mapping[int, Rgb]:
         return dict(self._colors)
@@ -118,8 +118,8 @@ def frame_length(channel_count: int) -> int:
 def _encode_header(
     area_id: UUID | str, sequence: int, color_space: ColorSpace
 ) -> bytes:
-    header = bytearray(PROTOCOL_NAME)
-    header.extend(PROTOCOL_VERSION)
+    header = bytearray(_PROTOCOL_NAME)
+    header.extend(_PROTOCOL_VERSION)
     header.append(sequence % _SEQUENCE_MODULUS)
     header.extend(b"\x00\x00")
     header.append(color_space)

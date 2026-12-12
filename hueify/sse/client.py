@@ -42,7 +42,7 @@ class EventStream:
         verify_ssl: bool | ssl.SSLContext = False,
         emit_retry: RetryEmitter | None = None,
     ) -> None:
-        self._policy = policy or ReconnectPolicy()
+        self._policy = policy if policy is not None else ReconnectPolicy()
         self._emit_retry = emit_retry
         self._retries = 0
         self._bus = EventBus()
@@ -184,6 +184,7 @@ class EventStream:
             logger.error("Event stream stopped: %s", error)
             return error
         except Exception as error:
+            # Report even unexpected supervisor failures to callers awaiting startup.
             self._last_error = error
             logger.exception("Event stream supervisor stopped unexpectedly")
             return error
@@ -251,6 +252,7 @@ class EventStream:
                 return True
             self._record_failure(error)
         except Exception as error:
+            # Only rejected credentials are terminal. Retry even unknown bridge failures.
             self._record_failure(error)
         finally:
             await self._connection.closed()

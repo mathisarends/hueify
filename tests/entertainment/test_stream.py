@@ -7,10 +7,10 @@ from uuid import UUID
 
 import httpx2
 import pytest
-from conftest import APP_KEY, CLIENT_KEY, FakeBridge
 
 from hueify import Hueify, RetryEvent, StreamEvent
 from hueify.credentials import HueBridgeCredentials
+from hueify.entertainment import stream as stream_module
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.namespace import EntertainmentNamespace
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
@@ -29,6 +29,8 @@ from hueify.models import (
     ResourceIdentifier,
     StreamingStatus,
 )
+
+from .bridge import APP_KEY, CLIENT_KEY, FakeBridge
 
 AREA_ID = UUID("a1b2c3d4-1111-2222-3333-444455556666")
 BRIDGE_IP = "192.168.1.10"
@@ -64,6 +66,7 @@ class FakeConnection:
 
     def __init__(self, fail_on_send: Exception | None = None) -> None:
         self.sent: list[bytes] = []
+        self._frame_sent = asyncio.Event()
         self.closed = False
         self.connected_to: tuple[str, str, str] | None = None
         self._fail_on_send = fail_on_send
@@ -72,6 +75,12 @@ class FakeConnection:
         if self._fail_on_send is not None:
             raise self._fail_on_send
         self.sent.append(payload)
+        self._frame_sent.set()
+
+    async def next_frame(self) -> bytes:
+        self._frame_sent.clear()
+        await asyncio.wait_for(self._frame_sent.wait(), timeout=1)
+        return self.sent[-1]
 
     def close(self) -> None:
         self.closed = True
@@ -90,9 +99,7 @@ class FakeDtls:
         return self.connection
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Self:
-        monkeypatch.setattr(
-            "hueify.entertainment.stream._dtls_connection", lambda: self
-        )
+        monkeypatch.setattr(stream_module, "_dtls_connection", lambda: self)
         return self
 
 
@@ -138,7 +145,8 @@ class TestOpening:
     async def test_client_emits_retries_for_each_handshake_phase(
         self, impatient_handshake, monkeypatch
     ) -> None:
-        bridge, port = await FakeBridge.listening(hellos_to_drop=1, finished_to_drop=1)
+        bridge = FakeBridge(hellos_to_drop=1, finished_to_drop=1)
+        port = await bridge.listen()
         monkeypatch.setattr(
             DtlsPskConnection, "connect", partial(DtlsPskConnection.connect, port=port)
         )
@@ -249,9 +257,7 @@ class TestOpening:
         def refusing_connection() -> Refusing:
             return Refusing()
 
-        monkeypatch.setattr(
-            "hueify.entertainment.stream._dtls_connection", refusing_connection
-        )
+        monkeypatch.setattr(stream_module, "_dtls_connection", refusing_connection)
         if release_fails:
             areas.stop.side_effect = [
                 httpx2.ReadError("connection lost"),
@@ -361,9 +367,8 @@ class TestSending:
         """Nothing is sent before the caller has had a chance to paint."""
         async with make_stream(areas, credentials) as stream:
             stream.set_all("red")
-            await asyncio.sleep(0.05)
+            await connection.next_frame()
 
-        assert connection.sent
         assert connection.sent[0][CHANNELS_AT:] == (
             b"\x00\xff\xff\x00\x00\x00\x00\x01\xff\xff\x00\x00\x00\x00"
         )
@@ -378,7 +383,8 @@ class TestSending:
     ) -> None:
         async with make_stream(areas, credentials) as stream:
             stream.set_all("red")
-            await asyncio.sleep(0.1)
+            for _ in range(3):
+                await connection.next_frame()
 
         colors = {frame[CHANNELS_AT:] for frame in connection.sent}
         sequences = [frame[SEQUENCE_BYTE] for frame in connection.sent]
@@ -396,14 +402,12 @@ class TestSending:
         dtls: FakeDtls,
     ) -> None:
         async with make_stream(areas, credentials) as stream:
-            for _ in range(10):
-                stream.set(0, "red")
-                stream.set(1, "red")
-                await asyncio.sleep(0.01)
-                stream.set(0, "blue")
-                stream.set(1, "blue")
-                await asyncio.sleep(0.01)
+            for color in ("red", "blue", "red"):
+                stream.set(0, color)
+                stream.set(1, color)
+                await connection.next_frame()
 
+        assert len({frame[CHANNELS_AT:] for frame in connection.sent}) == 2
         for frame in connection.sent:
             first, second = frame[CHANNELS_AT:][1:7], frame[CHANNELS_AT:][8:14]
             assert first == second
@@ -616,7 +620,7 @@ class TestFailures:
             waiting.cancel()
 
             with pytest.raises(asyncio.CancelledError):
-                await waiting
+                await asyncio.wait_for(waiting, timeout=1)
             assert stream.sending
 
     @pytest.mark.asyncio
@@ -731,7 +735,11 @@ class TestFailures:
     async def test_waiting_on_a_stream_that_was_never_opened_returns(
         self, areas: AsyncMock, credentials: HueBridgeCredentials
     ) -> None:
-        await make_stream(areas, credentials).wait_closed()
+        stream = make_stream(areas, credentials)
+        await asyncio.wait_for(stream.wait_closed(), timeout=1)
+        assert not stream.sending
+        assert stream.error is None
+        areas.stop.assert_not_awaited()
 
 
 class TestGeometry:

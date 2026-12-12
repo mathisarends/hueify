@@ -7,6 +7,8 @@ from typing import Self as _Self
 from cryptography.exceptions import InvalidTag as _InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM as _AESGCM
 
+from hueify.entertainment.records import DTLS_1_2 as _DTLS_1_2
+
 
 class RecordAuthenticationError(Exception):
     """A record could not be authenticated with the session key."""
@@ -106,7 +108,6 @@ class SessionKeys:
         )
 
 
-_DTLS_1_2 = 0xFEFD
 _KEY_LENGTH = 16
 _IMPLICIT_IV_LENGTH = 4
 _EXPLICIT_NONCE_LENGTH = 8
