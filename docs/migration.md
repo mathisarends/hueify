@@ -1,92 +1,165 @@
 # Migration guide
 
-## After `v0.11.0`
+## From `v0.11.0` to the next release
 
-### Typed Hue SDK
+`Hue` replaces `Hueify`. There is no compatibility layer, so plan to update all call sites
+at once. The constructor takes the same arguments; only `reconnect` is now keyword-only.
 
-You can keep `Hueify()` and your existing CLIP calls. Review the
-[breaking changes](../CHANGELOG.md#unreleased) first, especially if you
-import models from the package root or use keyword IDs.
-
-| Existing code | Migration |
-| --- | --- |
-| `from hueify import Light` for a snapshot | `from hueify.models import Light`. Also applies to Device, Room, Zone, Scene and SmartScene. |
-| `lights.update(light_id=id, data=request)` | `lights.update(resource_id=id, data=request)` |
-| `rooms.toggle(group_id=id)` | `rooms.toggle(resource_id=id)` |
-| `scenes.update(scene_id=id, data=request)` | `scenes.update(resource_id=id, data=request)` |
-| `entertainment.update(area_id=id, data=request)` | `entertainment.update(resource_id=id, data=request)` |
-| `isinstance(request, EnabledUpdate)` for all enable-capable requests | Check against `hueify.models.EnabledRequest` |
-| Passing a subclass to a native update | Construct the endpoint's declared [update model](clip-v2-coverage.md#namespace-inventory) directly |
-
-#### Adopt handles incrementally
-
-Open `Hue` once. The native client is `hue.clip`. Existing code that takes
-a `Hueify` instance can receive `hue.clip` and use the same credentials,
-transport and event stream. Close only the outer client.
+The idea behind the new client: you look a resource up once and call its commands, instead of
+passing an ID to a namespace. Commands raise if the bridge reports an error, instead of
+returning a response you have to check.
 
 ```python
-from hueify import Color, Hue
+# Before
+async with Hueify() as hue:
+    light = await hue.lights.find_by_name("Desk")
+    response = await hue.lights.turn_on(light.id, brightness=60, transition=2)
+    if response.errors:
+        ...
 
+# After
 async with Hue() as hue:
     desk = await hue.lights.by_name("Desk")
-    await desk.on(brightness=60, color=Color.kelvin(2700), fade=2)
-    state = await desk.read()
-    native = await hue.clip.lights.get_one(desk.id)
-    print(state.is_on, native.on.on)
+    await desk.on(brightness=60, fade=2)
 ```
 
-| Native call on `Hueify` | Handle equivalent on `Hue` |
-| --- | --- |
-| `(await hue.lights.list()).data` | `await hue.lights.read_all()` for snapshots or `await hue.lights.list()` for handles |
-| `await hue.lights.find_by_name("Desk", fuzzy=False)` | `await hue.lights.by_name("Desk")` for a handle. Call `await desk.read()` for state. |
-| `await hue.lights.get_one(id)` | `desk = hue.lights.by_id(id)`, then `await desk.read()` |
-| `await hue.lights.turn_on(id, transition=2)` | `await desk.on(fade=2)` |
-| `await hue.lights.set_brightness(id, 0)` | `await desk.off()`. Use `desk.on(brightness=...)` for nonzero brightness with power on. |
-| `await hue.lights.set_hex(id, "#f80")` | `await desk.on(color=Color.hex("#f80"))` |
-| `await hue.lights.set_state(id, brightness=30)` | `await desk.set(brightness=30)` |
-| `await hue.scenes.find_by_name("Focus", group_id=room.id)` | `await room.scenes.by_name("Focus")` |
-| `hue.on(ResourceType.LIGHT, handler)` and `await hue.start_stream()` | `hue.lights.on_change(handler)` in a running event loop, or `async for event in hue.lights.watch()` |
-| `hue.entertainment.stream(area)` | `area.stream()` on an area found with `await hue.entertainment.by_name("TV")` |
-
-Handle commands return `None` on acceptance. Catch `BridgeError` for CLIP
-failures, including `PartialFailureError`. Keep native calls to inspect
-`response.data` and `response.errors` together or to opt into fuzzy matching.
-High-level `by_name()` is always exact after case folding and trimming.
-See [resources](guides/resources.md) and [events](guides/events.md).
-
-### Stream timing, colors and model imports
-
-The numeric values keep their original units. The following updates apply to
-Python callers. Bridge payloads retain the CLIP v2 keys and millisecond values.
+### Find and read
 
 | Before | After |
 | --- | --- |
-| `hue.start_stream(timeout=5)` | `hue.start_stream(timeout_seconds=5)` |
-| `hue.events.start(timeout=5)` or `hue.events.wait_connected(timeout=5)` | Pass `timeout_seconds=5` to either method |
-| `ReconnectPolicy(connect_timeout=10, read_timeout=90)` | `ReconnectPolicy(connect_timeout_seconds=10, read_timeout_seconds=90)` |
-| `RetryEvent.delay` and its constructor keyword `delay=` | `RetryEvent.delay_seconds` and `delay_seconds=` |
-| `set_rgb(id, 0, 128, 255)` on lights, rooms or zones | `set_rgb(id, red=0, green=128, blue=255)` |
-| `encode_frame(area, colors, sequence, space)` | `encode_frame(area, colors, sequence, color_space=space)` |
-| `from hueify.color import ColorXY` | `from hueify import ColorXY` |
-| `from hueify.http.schemas import HueApiError, HueApiResponse` | `from hueify import HueApiError, HueApiResponse` |
+| `(await hue.lights.list()).data` | `await hue.lights.read_all()` for states, `await hue.lights.list()` for handles |
+| `await hue.lights.find_by_name("Desk")` | `await hue.lights.by_name("Desk")` |
+| `await hue.lights.get_one(id)` | `await hue.lights.by_id(id).read()` |
+| `await hue.lights.is_on(id)` | `(await desk.read()).is_on` |
+| `await hue.rooms.lights(id)`, `await hue.rooms.scenes(id)` | `await room.lights.list()`, `await room.scenes.list()` |
+| `await hue.rooms.grouped_light(id)` | `await room.read()` |
+| `await hue.scenes.find_by_name("Focus", group_id=id)` | `await room.scenes.by_name("Focus")` |
 
-The HTTP client setting `Hueify(timeout=...)` stays the same. Positional
-stream timeouts still work. For direct use of implementation modules,
-`StreamConnection.wait_connected` also takes `timeout_seconds`. Pass `port=`
-to `DtlsPskConnection.connect` and `epoch=`, `sequence=` and `plaintext=`
-to `RecordProtection.protect`.
+- **Names must match exactly**, apart from case and surrounding spaces. Similar names are no
+  longer accepted. An unknown name raises `ResourceNotFoundError` and lists the known ones.
+- `read()` on lights, rooms and zones returns a `LightState` or `GroupState` with plain values.
+  Everything else still returns the model of the bridge.
+- Handles raise `HueifyError` subclasses for HTTP failures too, such as `AuthenticationError`
+  and `BridgeConnectionError`. The `httpx2` exception is in `error.__cause__`.
 
-### Entertainment constants
+### Lights, rooms and zones
 
-The package still exports the same constants. For direct imports from
-implementation modules, use the following replacements.
-
-| Previous import under `hueify.entertainment` | Replacement |
+| Before | After |
 | --- | --- |
-| `namespace.ENTERTAINMENT_CONFIGURATION_RESOURCE_TYPE` | `ResourceType.ENTERTAINMENT_CONFIGURATION` from `hueify` |
-| `dtls.RECORD_HEADER_LENGTH` and `dtls.HANDSHAKE_HEADER_LENGTH` | The same names in `hueify.entertainment.records` for low-level packet inspection |
-| `protocol.BLACK` | `to_stream_rgb("black")` from `hueify.entertainment` |
-| `protocol.PROTOCOL_NAME` and `protocol.PROTOCOL_VERSION` | Use `hueify.entertainment.encode_frame` to write the HueStream v2 header |
+| `turn_on(id, kelvin=2700, transition=2)` | `on(color=Color.from_kelvin(2700), fade=2)` |
+| `turn_off(id, transition=2)` | `off(fade=2)` |
+| `set_brightness(id, 40)` | `on(brightness=40)` |
+| `set_brightness(id, 0)` | `off()` |
+| `set_rgb(id, 0, 128, 255)`, `set_hex(id, "#f80")` | `on(color=(0, 128, 255))`, `on(color="#f80")` |
+| `set_color_temperature(id, 2700)` | `on(color=Color.from_kelvin(2700))` |
+| `set_state(id, brightness=30)` without `on` | `set(brightness=30)` |
+| `brighten(id, by=15)`, `dim(id, by=15)` | `brighten(15)`, `dim(15)` |
+| `warmer(id, by=30)`, `cooler(id, by=30)` | `warmer(30)`, `cooler(30)` |
+| `signal(id, "on_off_color", duration=2, colors=[xy])` | `signal("on_off_color", duration=2, colors=["red"])` |
+| `set_effect(id, "candle", kelvin=2700)` | `effect("candle", color=Color.from_kelvin(2700))` |
+| `set_timed_effect(id, "sunrise", duration=60)` | `timed_effect("sunrise", duration=60)` |
+| `set_gradient(id, [xy, xy])` | `gradient(["red", "gold"])` |
+| `set_powerup_preset(id, "safety")` | `set_powerup("safety")` |
+| `apply(id, LightUpdate(...))` on a light | `hue.clip.lights.update(id, LightUpdate(...))` |
+| `apply(id, LightUpdate(...))` on a room or zone | `hue.clip.grouped_lights.update(grouped_light_id, LightUpdate(...))` |
+| `stop_dimming(id)` | `hue.clip.lights.update(id, m.LightUpdate(dimming_delta=m.DimmingDelta(action="stop")))` |
+| `stop_color_temperature(id)` | `hue.clip.lights.update(id, m.LightUpdate(color_temperature_delta=m.ColorTemperatureDelta(action="stop")))` |
+
+In the last rows, `m` is `hueify.clip.models`.
+
+### Scenes, devices and sensors
+
+| Before | After |
+| --- | --- |
+| `hue.scenes.activate(id, transition=2)` | `hue.scenes.by_id(id).activate(fade=2)` |
+| `hue.scenes.recall(id, SceneRecallRequest(recall=...))` | `hue.clip.scenes.update(id, SceneUpdate(recall=...))` |
+| `hue.smart_scenes.activate(id)` | `hue.smart_scenes.by_id(id).activate()` |
+| `hue.devices.rename(id, "Desk")` | `hue.devices.by_id(id).rename("Desk")` |
+| `hue.motions`, `hue.temperatures`, `hue.light_levels` | `hue.motion_sensors`, `hue.temperature_sensors`, `hue.light_level_sensors` |
+| `hue.motions.enable(id)` | `hue.motion_sensors.by_id(id).enable()` |
+
+### Everything without a handle
+
+All other namespaces moved to `hue.clip` under the same name, such as `hue.clip.contacts`.
+They have `list`, `get`, `update`, `create` and `delete`, and return the response of the
+bridge as before. Their shortcuts are gone. Send the request model instead:
+
+| Before | After, with `from hueify.clip import models as m` |
+| --- | --- |
+| `hue.rooms.create(data)`, `hue.rooms.delete(id)` | `hue.clip.rooms.create(data)`, `hue.clip.rooms.delete(id)` |
+| `hue.contacts.enable(id)` | `hue.clip.contacts.update(id, m.EnabledUpdate(enabled=True))` |
+| `hue.behavior_instances.disable(id)` | `hue.clip.behavior_instances.update(id, m.BehaviorInstanceUpdate(enabled=False))` |
+| `hue.devices.set_usertest(id, True)` | `hue.clip.devices.update(id, m.DeviceUpdate(usertest=m.UserTestUpdate(usertest=True)))` |
+| `hue.geofence_clients.set_at_home(id, False)` | `hue.clip.geofence_clients.update(id, m.GeofenceClientUpdate(is_at_home=False))` |
+| `hue.homekit.reset(id)`, `hue.matter.reset(id)` | [Update examples](clip-v2-coverage.md#examples-without-a-handle) |
+| `hue.device_software_updates.install(id)` | [Update examples](clip-v2-coverage.md#examples-without-a-handle) |
+| `hue.zigbee_device_discovery.search(id)` | [Update examples](clip-v2-coverage.md#examples-without-a-handle) |
+| `hue.resources.list()`, `hue.resources.get(reference)` | `hue.clip.resources.list()`, `hue.clip.resources.get(reference)` |
+| `hue.resources.of("light").update(id, {...})` | `hue.raw.put(f"light/{id}", {...})` |
+
+`update()` now takes exactly the update model of its endpoint, not a subclass. Motion sensors
+need `MotionUpdate` and behavior instances `BehaviorInstanceUpdate`, which no longer inherit
+from `EnabledUpdate`. `SmartSceneCreate` is for creating only. See the
+[list of endpoints](clip-v2-coverage.md#endpoints).
+
+### Events
+
+| Before | After |
+| --- | --- |
+| `hue.on(ResourceType.LIGHT, handler)` and `await hue.start_stream()` | `hue.lights.on_change(handler)`, which also connects |
+| `hue.off(ResourceType.LIGHT, handler)` | `hue.lights.off_change(handler)` |
+| `hue.on("*", handler)` | `async for event in hue.watch()` or `hue.events.on("*", handler)` |
+| `hue.on(StreamEvent.RETRY, handler)` | `hue.events.on_retry(handler)` |
+| `await hue.start_stream(timeout=5)`, `await hue.stop_stream()` | `await hue.events.start(timeout_seconds=5)`, `await hue.events.stop()` |
+| `hue.on_connection_change(handler)` | `hue.events.on_connection_change(handler)` |
+| `ReconnectPolicy(connect_timeout=10, read_timeout=90)` | `ReconnectPolicy(connect_timeout_seconds=10, read_timeout_seconds=90)` |
+| `RetryEvent.delay` | `RetryEvent.delay_seconds` |
+
+`hue.close()` ends the event stream for good. Use `hue.events.stop()` to pause it.
+
+### Entertainment
+
+| Before | After |
+| --- | --- |
+| `hue.entertainment.stream(area, rate=30)` | `area.stream(rate=30)` |
+| `await hue.entertainment.is_streaming(id)` | `(await area.read()).is_streaming` |
+| `hue.entertainment.start(id)`, `stop(id)` | Open and close `area.stream()` |
+
+Get the area with `await hue.entertainment.by_name("TV")` or `by_id(id)`. Opening and closing a
+stream raises `HueifyError` subclasses instead of `httpx2` exceptions.
+
+### Colors
+
+The conversion functions of `hueify.color` are now part of `Color`:
+
+| Before | After |
+| --- | --- |
+| `to_xy(color)`, `rgb_to_xy(rgb)` | `to_color(color).xy`, `to_color(rgb).xy` |
+| `hex_to_rgb("#f80")` | `to_rgb("#f80")` |
+| `xy_to_rgb(xy)`, `xy_to_hex(xy)` | `Color(xy).rgb`, `Color(xy).hex` |
+| `kelvin_to_mirek(2700)`, `mirek_to_kelvin(370)` | `Color.from_kelvin(2700).mirek`, `Color.from_mirek(370).kelvin` |
+
+`rgb` and `hex` describe the color at full brightness. The `brightness` argument is gone.
+
+### Imports
+
+| Before | After |
+| --- | --- |
+| `from hueify.models import LightUpdate` | `from hueify.clip.models import LightUpdate` |
+| `from hueify import LightUpdate`, `HueApiResponse`, `ResourceType` and other bridge models | `from hueify.clip.models import ...` |
+| `from hueify import Light, Device, Room, Zone, Scene, SmartScene` for models | `from hueify.clip.models import ...`. At the root, these names are the handles now. |
+| `from hueify import MotionEvent` and other event models | Unchanged, or `from hueify.clip.models import ...` for the less common ones |
+| `from hueify import EventStream`, `ResourceId` | `from hueify.clip import EventStream, ResourceId` |
+| `from hueify import Transition` | `from hueify.duration import Duration` |
+| `from hueify import FrameSource` | `from hueify.entertainment import FrameSource` |
+| `LightNamespace`, `RoomNamespace` and other namespaces in annotations | The collections `Lights`, `Rooms`, ... or `hueify.clip.Endpoint` |
+| `hueify.http`, `hueify.sse`, `hueify.resources` | Removed |
+
+Two low-level changes for code that builds entertainment packets itself:
+`encode_frame(area, colors, sequence, space)` takes `color_space=` by keyword, and
+`protocol.BLACK` is `to_stream_rgb("black")` from `hueify.entertainment`.
+
+The sections below cover older releases. Their examples still use `Hueify`.
 
 ## From `v0.10.0` to `v0.11.0`
 
@@ -223,7 +296,7 @@ explicit raw namespace, e.g.
 `await hue.resources.of("light").update(light_id, {"future_setting": None})`.
 `ResourceUpdate` remains open for explicitly unspecified update schemas.
 Raw requests depend on bridge support. See the
-[coverage guide](clip-v2-coverage.md#namespace-inventory) for request models.
+[coverage guide](clip-v2-coverage.md#endpoints) for request models.
 
 For `LightUpdate.gradient` and `LightUpdate.signaling`, replace
 `GradientState` and `SignalingState` with `GradientUpdate` and

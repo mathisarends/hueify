@@ -47,7 +47,7 @@ hue = Hue(bridge_ip="192.168.1.10", app_key="…")
 ```
 
 If something is missing, `Hue()` raises `MissingCredentialsError` and explains
-how to fix it. The native `Hueify` client accepts the same connection settings.
+how to fix it.
 
 ## Open and close the client
 

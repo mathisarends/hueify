@@ -1,8 +1,6 @@
 """A typed async client for Philips Hue. Start with ``Hue``."""
 
-from hueify.client import (
-    Hue,
-)
+from hueify.client import Hue
 from hueify.clip import (
     ButtonEvent,
     ColorXY,
@@ -21,13 +19,8 @@ from hueify.clip import (
     TemperatureEvent,
     ZoneEvent,
 )
-from hueify.color import (
-    Color,
-)
-from hueify.devices import (
-    Device,
-    Devices,
-)
+from hueify.color import Color
+from hueify.devices import Device, Devices
 from hueify.entertainment import (
     EntertainmentArea,
     EntertainmentAreas,

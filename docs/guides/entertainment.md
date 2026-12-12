@@ -47,7 +47,7 @@ every frame right before it is sent:
 ```python
 import math
 
-from hueify.entertainment import Frame, Tick
+from hueify import Frame, Tick
 
 
 class Pulse:
@@ -92,7 +92,7 @@ When another app takes over the area, the UDP connection doesn't show it. Subscr
 [events](events.md) to notice:
 
 ```python
-from hueify.models import EntertainmentConfigurationEvent
+from hueify import EntertainmentConfigurationEvent
 
 
 @area.on_change

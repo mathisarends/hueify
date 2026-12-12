@@ -1,274 +1,198 @@
-# CLIP v2 coverage and migration
+# CLIP v2 coverage
 
-The endpoint inventory is pinned to [OpenHue API revision
+`hue.clip` offers one endpoint per resource type of the bridge. Use it for everything the
+[handles](guides/resources.md) don't cover: creating rooms, resetting HomeKit, reading
+batteries.
+
+```python
+from hueify import Hue
+from hueify.clip.models import GroupMetadataUpdate, GroupUpdate
+
+async with Hue() as hue:
+    response = await hue.clip.rooms.list()
+    response.raise_for_errors()
+    office = response.data[0]
+
+    update = GroupUpdate(metadata=GroupMetadataUpdate(name="Office upstairs"))
+    response = await hue.clip.rooms.update(office.id, update)
+    response.raise_for_errors()
+```
+
+## What an endpoint does
+
+| Method | Sends | Available on |
+| --- | --- | --- |
+| `list()` | `GET /resource/{type}` | every endpoint |
+| `get(id)` | `GET /resource/{type}/{id}` | every endpoint |
+| `update(id, data)` | `PUT` | every endpoint with an update model |
+| `create(data)` | `POST` | rooms, zones, scenes and smart scenes |
+| `delete(id)` | `DELETE` | the same four, and devices |
+
+- Each call sends one request and returns the `HueApiResponse` of the bridge with `data`
+  and `errors`. Nothing is raised for `errors` until you call `raise_for_errors()`.
+- HTTP failures stay `httpx2` exceptions, such as `httpx2.HTTPStatusError`.
+- `update` and `create` take exactly the model listed below. A snapshot, an event or a
+  subclass is rejected before anything is sent.
+- Request models reject unknown fields, also in nested objects. Fields left at `None` are
+  not sent. For an explicit JSON `null`, use [raw JSON](#raw-json).
+- Responses keep fields that Hueify doesn't know. `model_dump(mode="json")` returns them.
+
+Request and response models live in `hueify.clip.models`.
+
+## Endpoints
+
+| Resource type | `hue.clip.` | Response | Update | Create | Delete |
+| --- | --- | --- | --- | --- | --- |
+| `behavior_instance` | `behavior_instances` | `BehaviorInstance` | `BehaviorInstanceUpdate` | | |
+| `behavior_script` | `behavior_scripts` | `BehaviorScript` | `ResourceUpdate` | | |
+| `bell_button` | `bell_buttons` | `BellButton` | `ResourceUpdate` | | |
+| `bridge` | `bridges` | `Bridge` | `ResourceUpdate` | | |
+| `bridge_home` | `bridge_homes` | `BridgeHome` | read only | | |
+| `button` | `buttons` | `Button` | `ButtonUpdate` | | |
+| `camera_motion` | `camera_motions` | `CameraMotion` | `EnabledUpdate` | | |
+| `contact` | `contacts` | `Contact` | `EnabledUpdate` | | |
+| `convenience_area_motion` | `convenience_area_motions` | `ConvenienceAreaMotion` | `EnabledUpdate` | | |
+| `device` | `devices` | `Device` | `DeviceUpdate` | | yes |
+| `device_power` | `device_power` | `DevicePower` | read only | | |
+| `device_software_update` | `device_software_updates` | `DeviceSoftwareUpdate` | `DeviceSoftwareUpdateUpdate` | | |
+| `entertainment` | `entertainment_services` | `Entertainment` | `ResourceUpdate` | | |
+| `entertainment_configuration` | `entertainment` | `EntertainmentConfiguration` | `EntertainmentConfigurationUpdate` | | |
+| `geofence_client` | `geofence_clients` | `GeofenceClient` | `GeofenceClientUpdate` | | |
+| `geolocation` | `geolocations` | `Geolocation` | `ResourceUpdate` | | |
+| `grouped_light` | `grouped_lights` | `GroupedLight` | `LightUpdate` | | |
+| `grouped_light_level` | `grouped_light_levels` | `GroupedLightLevel` | `ResourceUpdate` | | |
+| `grouped_motion` | `grouped_motions` | `GroupedMotion` | `ResourceUpdate` | | |
+| `homekit` | `homekit` | `Homekit` | `HomekitUpdate` | | |
+| `light` | `lights` | `Light` | `LightUpdate` | | |
+| `light_level` | `light_levels` | `LightLevel` | `EnabledUpdate` | | |
+| `matter` | `matter` | `Matter` | `MatterUpdate` | | |
+| `matter_fabric` | `matter_fabrics` | `MatterFabric` | `ResourceUpdate` | | |
+| `motion` | `motions` | `Motion` | `MotionUpdate` | | |
+| `motion_area_candidate` | `motion_area_candidates` | `MotionAreaCandidate` | `ResourceUpdate` | | |
+| `motion_area_configuration` | `motion_area_configurations` | `MotionAreaConfiguration` | `EnabledUpdate` | | |
+| `relative_rotary` | `relative_rotaries` | `RelativeRotary` | `ResourceUpdate` | | |
+| `room` | `rooms` | `Room` | `GroupUpdate` | `GroupCreate` | yes |
+| `scene` | `scenes` | `Scene` | `SceneUpdate` | `SceneCreate` | yes |
+| `security_area_motion` | `security_area_motions` | `SecurityAreaMotion` | `EnabledUpdate` | | |
+| `service_group` | `service_groups` | `ServiceGroup` | `ServiceGroupUpdate` | | |
+| `smart_scene` | `smart_scenes` | `SmartScene` | `SmartSceneUpdate` | `SmartSceneCreate` | yes |
+| `speaker` | `speakers` | `Speaker` | `ResourceUpdate` | | |
+| `switch_input_configuration` | `switch_input_configurations` | `SwitchInputConfiguration` | `SwitchInputConfigurationUpdate` | | |
+| `tamper` | `tampers` | `Tamper` | `ResourceUpdate` | | |
+| `temperature` | `temperatures` | `Temperature` | `EnabledUpdate` | | |
+| `wifi_connectivity` | `wifi_connectivity` | `WifiConnectivity` | `ResourceUpdate` | | |
+| `zgp_connectivity` | `zgp_connectivity` | `ZgpConnectivity` | `ResourceUpdate` | | |
+| `zigbee_connectivity` | `zigbee_connectivity` | `ZigbeeConnectivity` | `ZigbeeConnectivityUpdate` | | |
+| `zigbee_device_discovery` | `zigbee_device_discovery` | `ZigbeeDeviceDiscovery` | `ZigbeeDeviceDiscoveryUpdate` | | |
+| `zone` | `zones` | `Zone` | `GroupUpdate` | `GroupCreate` | yes |
+
+`ResourceUpdate` means that the public specification names no field you can change. It
+accepts any keyword, e.g. `ResourceUpdate(future_setting=True)`, without knowing whether the
+bridge supports it.
+
+`hue.clip.entertainment` holds the entertainment areas of the Hue app,
+`hue.clip.entertainment_services` the streaming service of each device.
+
+## Every resource at once
+
+```python
+inventory = await hue.clip.resources.list()
+for resource in inventory.data:
+    print(resource.type, resource.id)
+
+response = await hue.clip.lights.get(light_id)
+owner = await hue.clip.resources.get(response.data[0].owner)
+```
+
+`resources.list()` returns what the bridge really has, each in its own model.
+`resources.get()` follows a reference such as `owner`, a child or a service. Types that
+Hueify doesn't know arrive as `HueResource` with all their fields.
+
+## Raw JSON
+
+```python
+await hue.raw.get("light")
+await hue.raw.put(f"light/{light_id}", {"future_setting": None})
+```
+
+`hue.raw` has `get`, `post`, `put` and `delete` for any path below `/clip/v2/resource`. It
+sends your dictionary unchanged and returns the JSON of the bridge, including its errors.
+
+## Examples without a handle
+
+```python
+from hueify.clip import models as m
+
+clip = hue.clip
+await clip.homekit.update(homekit_id, m.HomekitUpdate(action="homekit_reset"))
+await clip.matter.update(
+    matter_id, m.MatterUpdate(action=m.MatterAction(action_type="matter_reset"))
+)
+await clip.zigbee_device_discovery.update(
+    discovery_id,
+    m.ZigbeeDeviceDiscoveryUpdate(action=m.DiscoveryAction(action_type="search")),
+)
+await clip.device_software_updates.update(
+    update_id,
+    m.DeviceSoftwareUpdateUpdate(install=m.SoftwareInstall(install_state="install")),
+)
+await clip.behavior_instances.update(instance_id, m.BehaviorInstanceUpdate(enabled=False))
+await clip.geofence_clients.update(client_id, m.GeofenceClientUpdate(is_at_home=False))
+```
+
+Model fields use milliseconds, unlike the seconds of the handles.
+
+### Creating a smart scene
+
+A smart scene switches existing scenes of one room or zone over the day:
+
+```python
+from hueify.clip import models as m
+
+focus = m.SmartSceneTimeslot(
+    start_time=m.SmartSceneStartTime(
+        kind="time", time=m.SmartSceneTime(hour=8, minute=0)
+    ),
+    target=m.ResourceReference(rid=focus_scene_id, rtype="scene"),
+)
+relax = m.SmartSceneTimeslot(
+    start_time=m.SmartSceneStartTime(kind="sunset"),
+    target=m.ResourceReference(rid=relax_scene_id, rtype="scene"),
+)
+workday = m.SmartSceneCreate(
+    metadata=m.MetadataUpdate(name="Working day"),
+    group=m.ResourceReference(rid=room_id, rtype="room"),
+    transition_duration=60_000,
+    week_timeslots=[
+        m.SmartSceneDay(
+            recurrence=["monday", "tuesday", "wednesday", "thursday", "friday"],
+            timeslots=[focus, relax],
+        )
+    ],
+)
+response = await hue.clip.smart_scenes.create(workday)
+response.raise_for_errors()
+await hue.smart_scenes.by_id(response.data[0].rid).activate()
+```
+
+## Where the inventory comes from
+
+The endpoints follow [OpenHue API revision
 1ffc817](https://github.com/openhue/openhue-api/tree/1ffc817857abf456d5ff2ae50400ef768dbce28e),
-retrieved on 2026-10-04. The inventory is reproduced as interface facts in
-`tests/fixtures/clip_v2_contract.json`; no download is needed to run tests.
-OpenHue publishes its specification under Apache-2.0. Hueify's independently
-implemented Python client remains MIT licensed.
+retrieved on 2026-10-04. The tests check all 41 resource types of that revision against
+`tests/clip/fixtures/clip_v2_contract.json`. `switch_input_configuration` comes from the
+public [Hue announcements](https://developers.meethue.com/).
 
-Every one of the 41 resource types with endpoints in that revision has a
-namespace, concrete response model, and partial event model. GET supports both
-collection and item reads. POST targets the collection; PUT and DELETE target
-an item. The resource root, SSE event stream, registration and existing
-entertainment transport are also available.
+OpenHue publishes its specification under Apache-2.0. Hueify is an independent
+implementation under the MIT license.
 
-This covers the pinned public specification. It is not a certification of
-completeness against the authenticated Philips Hue developer reference or a
-claim that every feature is available on every bridge. The public spec omits
-some writable fields and advanced creation/deletion workflows.
+This covers the public specification, not necessarily everything in the
+[official reference](https://developers.meethue.com/develop/hue-api-v2/api-reference/),
+which needs an account. Known gaps:
 
-## Namespace inventory
+- Creating and configuring MotionAware areas, and Bridge Pro migration
+- Custom power-up settings and managing entertainment areas
+- Creating and deleting behavior instances, and writing the geolocation
 
-This reference uses `hue` for the native `Hueify` client. Inside an
-`async with Hue() as home` block, use `hue = home.clip` for every example
-and table below. The [SDK guide](guides/resources.md) covers handles.
-
-Each namespace exposes `list()`, `get(id)` and `get_one(id)`. `find_by_name()`
-uses metadata names or a native name field and skips unnamed services. It
-raises ResourceNotFoundError if no named resource matches.
-
-| Resource | Namespace | Response model | Native operations | Update model |
-| --- | --- | --- | --- | --- |
-| `behavior_instance` | `hue.behavior_instances` | `BehaviorInstance` | GET / PUT | `BehaviorInstanceUpdate` |
-| `behavior_script` | `hue.behavior_scripts` | `BehaviorScript` | GET / PUT | `ResourceUpdate` |
-| `bell_button` | `hue.bell_buttons` | `BellButton` | GET / PUT | `ResourceUpdate` |
-| `bridge` | `hue.bridges` | `Bridge` | GET / PUT | `ResourceUpdate` |
-| `bridge_home` | `hue.bridge_homes` | `BridgeHome` | GET | N/A |
-| `button` | `hue.buttons` | `Button` | GET / PUT | `ButtonUpdate` |
-| `camera_motion` | `hue.camera_motions` | `CameraMotion` | GET / PUT | `EnabledUpdate` |
-| `contact` | `hue.contacts` | `Contact` | GET / PUT | `EnabledUpdate` |
-| `convenience_area_motion` | `hue.convenience_area_motions` | `ConvenienceAreaMotion` | GET / PUT | `EnabledUpdate` |
-| `device` | `hue.devices` | `Device` | GET / PUT / DELETE | `DeviceUpdate` |
-| `device_power` | `hue.device_power` | `DevicePower` | GET | N/A |
-| `device_software_update` | `hue.device_software_updates` | `DeviceSoftwareUpdate` | GET / PUT | `DeviceSoftwareUpdateUpdate` |
-| `entertainment` | `hue.entertainment_services` | `Entertainment` | GET / PUT | `ResourceUpdate` |
-| `entertainment_configuration` | `hue.entertainment` | `EntertainmentConfiguration` | GET / PUT | `EntertainmentConfigurationUpdate` |
-| `geofence_client` | `hue.geofence_clients` | `GeofenceClient` | GET / PUT | `GeofenceClientUpdate` |
-| `geolocation` | `hue.geolocations` | `Geolocation` | GET / PUT | `ResourceUpdate` |
-| `grouped_light` | `hue.grouped_lights` | `GroupedLight` | GET / PUT | `LightUpdate` |
-| `grouped_light_level` | `hue.grouped_light_levels` | `GroupedLightLevel` | GET / PUT | `ResourceUpdate` |
-| `grouped_motion` | `hue.grouped_motions` | `GroupedMotion` | GET / PUT | `ResourceUpdate` |
-| `homekit` | `hue.homekit` | `Homekit` | GET / PUT | `HomekitUpdate` |
-| `light` | `hue.lights` | `Light` | GET / PUT | `LightUpdate` |
-| `light_level` | `hue.light_levels` | `LightLevel` | GET / PUT | `EnabledUpdate` |
-| `matter` | `hue.matter` | `Matter` | GET / PUT | `MatterUpdate` |
-| `matter_fabric` | `hue.matter_fabrics` | `MatterFabric` | GET / PUT | `ResourceUpdate` |
-| `motion` | `hue.motions` | `Motion` | GET / PUT | `MotionUpdate` |
-| `motion_area_candidate` | `hue.motion_area_candidates` | `MotionAreaCandidate` | GET / PUT | `ResourceUpdate` |
-| `motion_area_configuration` | `hue.motion_area_configurations` | `MotionAreaConfiguration` | GET / PUT | `EnabledUpdate` |
-| `relative_rotary` | `hue.relative_rotaries` | `RelativeRotary` | GET / PUT | `ResourceUpdate` |
-| `room` | `hue.rooms` | `Room` | GET / PUT / DELETE / POST | `GroupUpdate` |
-| `scene` | `hue.scenes` | `Scene` | GET / PUT / DELETE / POST | `SceneUpdate` |
-| `security_area_motion` | `hue.security_area_motions` | `SecurityAreaMotion` | GET / PUT | `EnabledUpdate` |
-| `service_group` | `hue.service_groups` | `ServiceGroup` | GET / PUT | `ServiceGroupUpdate` |
-| `smart_scene` | `hue.smart_scenes` | `SmartScene` | GET / PUT / DELETE / POST | `SmartSceneUpdate` |
-| `speaker` | `hue.speakers` | `Speaker` | GET / PUT | `ResourceUpdate` |
-| `tamper` | `hue.tampers` | `Tamper` | GET / PUT | `ResourceUpdate` |
-| `temperature` | `hue.temperatures` | `Temperature` | GET / PUT | `EnabledUpdate` |
-| `wifi_connectivity` | `hue.wifi_connectivity` | `WifiConnectivity` | GET / PUT | `ResourceUpdate` |
-| `zgp_connectivity` | `hue.zgp_connectivity` | `ZgpConnectivity` | GET / PUT | `ResourceUpdate` |
-| `zigbee_connectivity` | `hue.zigbee_connectivity` | `ZigbeeConnectivity` | GET / PUT | `ZigbeeConnectivityUpdate` |
-| `zigbee_device_discovery` | `hue.zigbee_device_discovery` | `ZigbeeDeviceDiscovery` | GET / PUT | `ZigbeeDeviceDiscoveryUpdate` |
-| `zone` | `hue.zones` | `Zone` | GET / PUT / DELETE / POST | `GroupUpdate` |
-
-A `ResourceUpdate` update in the table means the pinned PUT schema specifies no
-mutable properties beyond the resource type. Hueify permits explicit extra
-fields for firmware additions without asserting their meaning or support.
-Pass an explicit `ResourceUpdate(future_setting=True)` to those endpoints;
-passing a resource snapshot is rejected before any HTTP request. Every typed
-namespace uses the same request-model validation for native updates.
-Read-only services have no typed create, update or delete method.
-
-`hue.entertainment` keeps the existing entertainment-area and streaming API;
-`hue.entertainment_services` addresses the individual `entertainment` services.
-`hue.grouped_lights` addresses a grouped light ID directly. Room and zone
-commands continue to resolve their grouped light service first.
-
-## Native reads, references and raw requests
-
-```python
-from hueify import Hueify
-from hueify.models import DeviceUpdate, MetadataUpdate
-
-async with Hueify() as hue:
-    all_resources = await hue.resources.list()
-    light = await hue.lights.find_by_name("Desk")
-    device = await hue.resources.get_one(light.owner)
-    await hue.devices.update(
-        device.id, DeviceUpdate(metadata=MetadataUpdate(name="Desk lamp"))
-    )
-```
-
-`hue.resources[ResourceType.MOTION]` and `hue.resources["motion"]` return the
-built-in motion namespace. `hue.resources.types` lists client-supported types;
-`hue.resources.list()` reports the actual resources exposed by the bridge.
-Unknown resource types and reference types remain usable after firmware
-upgrades. All unknown fields survive a JSON round trip.
-
-`hue.resources.of(type)` returns a raw namespace with read/create/update/delete
-operations and accepts dictionaries or Pydantic models. The bridge decides
-whether those operations and payloads are supported. Dictionary payloads
-preserve explicit JSON nulls:
-
-```python
-await hue.resources.of("light").update(light.id, {"future_setting": None})
-```
-
-Typed update models omit optional None fields. Use the raw dictionary path
-when an operation explicitly requires a JSON null. Errors in successful HTTP
-responses remain in `HueApiResponse.errors`; HTTP errors raise
-`httpx2.HTTPStatusError`. Unwrapped `get_one()` and `find_by_name()` reads raise
-`BridgeError` for any API errors, including partial-success results, retaining
-the original entries in `exception.errors`. Only empty successful lookups raise
-`ResourceNotFoundError`. `hue.resources.get(reference)` retains the response
-envelope; use `hue.resources.get_one(reference)` for the resource itself.
-
-Typed requests reject unknown fields, including nested schema fields; bridge
-reads continue to retain firmware extensions. Use `ResourceUpdate` for explicitly
-unspecified request schemas or `hue.resources.of(type)` for arbitrary raw JSON.
-Streaming and frame setters now take keyword-only `brightness_fraction` (0–1),
-replacing the former `brightness` argument. REST `brightness` remains 0–100.
-HTTP settings are public via `Hueify(timeout=..., verify_ssl=..., transport=...)`.
-
-## Task-oriented commands
-
-- Devices: `rename`, `identify`, `set_usertest`, `delete`.
-- Motion: `enable`, `disable`, `set_sensitivity`. Other switchable sensor
-  namespaces and behavior instances expose `enable` and `disable`.
-- Device software updates: `install`; Zigbee discovery: `search`.
-- Geofence clients: `set_at_home`; HomeKit and Matter: `reset`.
-- Smart scenes: `create`, `update`, `delete`, `activate`, `deactivate`.
-- Lights: `set_effect` and `stop_effect` use `effects_v2`; `set_gradient`,
-  `set_timed_effect`, `stop_timed_effect` and `set_powerup_preset` cover their
-  feature payloads. Power-up presets change configuration without turning on
-  the light. Custom power-up settings use `LightUpdate(powerup=...)` or raw JSON.
-- Lights, grouped lights, rooms and zones: `signal`, `warmer`, `cooler`,
-  `stop_color_temperature`, `stop_dimming` in addition to the original commands.
-  Warmer increases mirek, cooler decreases it. Those relative commands and
-  stop commands do not change on/off state.
-
-Durations in convenience methods accept seconds or timedelta; native request
-models use milliseconds. A gradient write needs 2 to 5 ordered points. Signal
-colors serialize under singular `color`, as ColorState objects containing xy.
-The bridge validates reported capabilities, feature availability and
-resource-dependent limits, including sensitivity_max and gradient capability.
-
-## Creating a smart scene
-
-Smart-scene slots reference existing scenes. Replace the UUIDs below with a
-room or zone and scenes in that group.
-
-```python
-from hueify.models import (
-    MetadataUpdate, ResourceReference, SmartSceneCreate, SmartSceneDay,
-    SmartSceneStartTime, SmartSceneTime, SmartSceneTimeslot,
-)
-
-request = SmartSceneCreate(
-    metadata=MetadataUpdate(name="Working day"),
-    group=ResourceReference(rid=room_id, rtype="room"),
-    transition_duration=60000,
-    week_timeslots=[SmartSceneDay(
-        recurrence=["monday", "tuesday", "wednesday", "thursday", "friday"],
-        timeslots=[
-            SmartSceneTimeslot(
-                start_time=SmartSceneStartTime(
-                    kind="time", time=SmartSceneTime(hour=8, minute=0)
-                ),
-                target=ResourceReference(rid=focus_scene_id, rtype="scene"),
-            ),
-            SmartSceneTimeslot(
-                start_time=SmartSceneStartTime(kind="sunset"),
-                target=ResourceReference(rid=relax_scene_id, rtype="scene"),
-            ),
-        ],
-    )],
-)
-result = await hue.smart_scenes.create(request)
-if result.data:
-    await hue.smart_scenes.activate(result.data[0].rid)
-```
-
-Clock hours, minutes and seconds are validated. A clock start requires a time;
-a sunset start omits it. Sensor accessors prefer timestamped report values
-over deprecated scalar fields and return None for invalid legacy readings.
-Light levels convert the bridge's logarithmic units to lux.
-
-## Partial events
-
-Public model imports go through `hueify.models.__init__`, for example
-`from hueify.models import Light, MotionEvent, SmartSceneCreate`. The models
-package separates base types, lighting, services and events into ordinary
-modules and re-exports them from that public entry point. Mixed inventory
-responses use the public `AnyHueResource` union from `hueify.models.resources`.
-
-Name lookup detects duplicate exact matches and tied fuzzy matches for all
-namespaces, including services with a native name field. Use `fuzzy=False` for
-exact names only, or `scenes.find_by_name(name, group_id=room.id)` to scope a
-scene lookup. Ambiguous results raise `AmbiguousResourceError` with candidate
-IDs.
-
-Resource events retain the envelope action in `event.operation` and its
-timestamp in `event.creationtime`. Sparse deletion events require only ID and
-resource type. The queue, reconnect and shutdown behavior described in the
-[event guide](guides/events.md) applies to every resource.
-
-Every modeled resource has its own event class, such as MotionEvent,
-ButtonEvent, DeviceEvent, SmartSceneEvent and GroupedLightEvent. Event fields
-may be absent. Lists such as device services stay None when absent, distinct
-from an explicit empty list. Unknown resource types use HueEvent and retain
-all their fields. Subscribe using `hue.on(ResourceType.MOTION)` or a type string.
-Events have dedicated partial models; they do not inherit writable update
-models or complete snapshots. This also applies to partial dimming, gradient
-and power-up state. An event cannot accidentally be passed to a typed write.
-
-## Breaking changes
-
-For the changes since `v0.9.0`, including concrete upgrade examples, see the
-[migration guide](migration.md#from-v090-to-v0100). Track future changes in
-[CHANGELOG.md](../CHANGELOG.md), with migration instructions for breaking changes.
-
-## Reference and hardware checks still required
-
-The [official developer portal](https://developers.meethue.com/develop/hue-api-v2/api-reference/)
-is the authority for current firmware behavior. Its authenticated contents
-were unavailable for independent schema verification in this implementation.
-
-- The public [Hue announcements](https://developers.meethue.com/) document
-  `switch_input_configuration` replacing device_mode. The corresponding
-  `hue.switch_input_configurations` namespace and event retain switch_mode,
-  including an object or string form; exact modes, shape and capabilities
-  require the current authenticated reference.
-- OpenHue includes reads and limited updates for MotionAware resources, but
-  omits full area creation/configuration and Bridge Pro migration workflows.
-  These have no invented typed helpers. Use a raw namespace with a payload
-  obtained from the official documentation.
-- Custom power-up structures, richer entertainment-area management,
-  behavior-instance creation/deletion, geolocation writes and integration
-  commissioning operations have incomplete public schemas. Raw namespaces
-  keep those bridge endpoints reachable without claiming schema validation.
-- Actual device effects, sensor tuning, Matter/HomeKit resets, software
-  installs, discovery, MotionAware and DTLS streaming need compatible hardware.
-  Automated tests use mocked HTTPS responses and transports; they make no
-  changes to a physical bridge.
-
-## Verification
-
-```bash
-uv sync --extra entertainment
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
-```
-
-The suite checks every pinned resource's collection/item HTTP path and
-operation availability, concrete read types, native error envelopes, exact
-command payloads, creation requirements, invalid-value rejection before
-network access, sparse events, unknown firmware fields and raw null handling.
-The suite also covers SSE reconnection and entertainment streaming.
-Runnable read/event examples are in examples/resource_inventory.py and
-examples/sensors_and_devices.py.
-
-The [performance notes](performance.md) describe the focused optimizations
-and a local benchmark that requires no physical bridge.
+[Raw JSON](#raw-json) reaches those too. The tests never contact a real bridge, so effects,
+resets, software installs and streaming depend on your hardware.
