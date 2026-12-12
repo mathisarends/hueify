@@ -5,15 +5,11 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 if TYPE_CHECKING:
-    from hueify.clip import HueApiError
+    from hueify.clip.models import HueApiError
 
 
-class HueError(Exception):
-    """A failure reported by the Hue SDK."""
-
-
-class HueifyError(HueError):
-    """Base class for errors raised by hueify itself rather than by httpx2."""
+class HueifyError(Exception):
+    """Base class of every error that Hueify raises itself."""
 
 
 class BridgeError(HueifyError):

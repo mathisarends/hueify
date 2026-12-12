@@ -9,13 +9,10 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from hueify import StreamAuthenticationError
-from hueify.clip.events import (
-    EventBus,
-    ReconnectPolicy,
-    ServerSentEventStream,
-    StreamConnection,
-)
+from hueify import ReconnectPolicy, StreamAuthenticationError
+from hueify.clip.events.bus import EventBus
+from hueify.clip.events.connection import StreamConnection
+from hueify.clip.events.sse import ServerSentEventStream
 from hueify.clip.models import (
     BehaviorInstanceEvent,
     GroupedLightEvent,

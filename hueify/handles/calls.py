@@ -1,4 +1,4 @@
-"""Convert transport and CLIP failures at the high-level SDK boundary."""
+"""Send a CLIP request and turn every kind of failure into a Hueify error."""
 
 from collections.abc import Awaitable
 
@@ -10,6 +10,7 @@ from hueify.errors import (
     AuthenticationError,
     BridgeConnectionError,
     BridgeError,
+    HueifyError,
     PartialFailureError,
     ResourceNotFoundError,
 )
@@ -19,16 +20,7 @@ async def results[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> list[T
     try:
         response = await request
     except httpx2.HTTPStatusError as error:
-        status = error.response.status_code
-        if status in {401, 403}:
-            raise AuthenticationError(
-                "The bridge rejected the application key"
-            ) from error
-        if status == 404:
-            raise ResourceNotFoundError(
-                f"Unknown resource: {error.request.url.path}"
-            ) from error
-        raise BridgeError([HueApiError(description=str(error))]) from error
+        raise _from_status(error) from error
     except httpx2.RequestError as error:
         raise BridgeConnectionError(str(error)) from error
 
@@ -48,3 +40,12 @@ async def single[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> T:
 
 async def write(request: Awaitable[HueApiResponse[ResourceIdentifier]]) -> None:
     await results(request)
+
+
+def _from_status(error: httpx2.HTTPStatusError) -> HueifyError:
+    status = error.response.status_code
+    if status in {401, 403}:
+        return AuthenticationError("The bridge rejected the application key")
+    if status == 404:
+        return ResourceNotFoundError(f"Unknown resource: {error.request.url.path}")
+    return BridgeError([HueApiError(description=str(error))])

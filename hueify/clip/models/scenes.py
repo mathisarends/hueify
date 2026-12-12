@@ -145,10 +145,6 @@ class SceneCreate(HueRequest):
         return self
 
 
-class SceneRecallRequest(HueRequest):
-    recall: SceneRecall = Field(default_factory=SceneRecall)
-
-
 type Weekday = Literal[
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
 ]
@@ -197,7 +193,7 @@ class SmartScene(HueResource):
 
     @property
     def name(self) -> str | None:
-        return self.metadata.name if self.metadata else None
+        return self.metadata.name
 
 
 class SmartSceneRecall(HueRequest):

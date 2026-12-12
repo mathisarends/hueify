@@ -12,7 +12,7 @@ async def main() -> None:
         desk = await hue.lights.by_name("Desk")
         await desk.identify()
         await asyncio.sleep(STEP_SECONDS)
-        await desk.on(brightness=60, color=Color.kelvin(2700))
+        await desk.on(brightness=60, color=Color.from_kelvin(2700))
         await asyncio.sleep(STEP_SECONDS)
         await desk.dim(10)
         await asyncio.sleep(STEP_SECONDS)

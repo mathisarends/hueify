@@ -10,8 +10,7 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from hueify import EventOverflowError, Hue, StreamAuthenticationError
-from hueify.clip.models import LightEvent
+from hueify import EventOverflowError, Hue, LightEvent, StreamAuthenticationError
 
 
 @dataclass(slots=True)
@@ -104,7 +103,7 @@ async def test_decorator_is_lazy_until_registered_and_can_be_removed(
         assert (await anext(changes)).id == desk.id
         assert (await anext(changes)).id == UUID(int=3)
         assert seen == [desk.id]
-        desk.off_change(receive)
+        hue.lights.by_id(desk.id).off_change(receive)
         sse.send(1)
         sse.send(4)
         await anext(changes)

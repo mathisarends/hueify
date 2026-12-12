@@ -11,7 +11,7 @@ import httpx2
 import pytest
 import pytest_asyncio
 
-from hueify import Hueify, ReconnectPolicy
+from hueify import Hue, ReconnectPolicy
 
 BRIDGE_IP = "127.0.0.1"
 APP_KEY = "a" * 40
@@ -93,7 +93,7 @@ async def test_sse_connects_and_reconnects_over_tls(
     url, client_tls, requests = tls_bridge
     policy = ReconnectPolicy(initial_backoff=0.01, max_backoff=0.01)
     verify_ssl = client_tls if trust_bridge else False
-    async with Hueify(
+    async with Hue(
         bridge_ip=BRIDGE_IP,
         app_key=APP_KEY,
         reconnect=policy,
@@ -101,7 +101,7 @@ async def test_sse_connects_and_reconnects_over_tls(
     ) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
         with patch.object(httpx2, "AsyncClient", wraps=httpx2.AsyncClient) as client:
-            await hue.start_stream(timeout_seconds=2)
+            await hue.events.start(timeout_seconds=2)
             async with asyncio.timeout(2):
                 for _ in range(2):
                     request = await requests.get()
@@ -119,10 +119,10 @@ async def test_sse_rejects_an_untrusted_bridge_certificate(
     tls_bridge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     url, _, requests = tls_bridge
-    async with Hueify(bridge_ip=BRIDGE_IP, app_key=APP_KEY, verify_ssl=True) as hue:
+    async with Hue(bridge_ip=BRIDGE_IP, app_key=APP_KEY, verify_ssl=True) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
         with pytest.raises(httpx2.ConnectError) as caught:
-            await hue.start_stream(timeout_seconds=0.5)
+            await hue.events.start(timeout_seconds=0.5)
 
         # The wording comes from the operating system's trust store, so only
         # the kind of failure is portable.

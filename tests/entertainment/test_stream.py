@@ -1,6 +1,9 @@
 import asyncio
+import json
 import sys
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Self
 from unittest.mock import AsyncMock
@@ -8,30 +11,22 @@ from uuid import UUID
 
 import httpx2
 import pytest
+import pytest_asyncio
 
 from hueify import (
+    BridgeConnectionError,
     BridgeError,
     EntertainmentError,
-    Hueify,
+    EntertainmentStream,
+    Hue,
     MissingCredentialsError,
     MissingDependencyError,
     RetryEvent,
-    StreamEvent,
-)
-from hueify.clip.models import (
-    EntertainmentConfiguration,
-    HueApiError,
-    HueApiResponse,
-    ResourceIdentifier,
-    StreamingStatus,
-)
-from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment import (
-    MAX_RATE,
-    EntertainmentNamespace,
-    EntertainmentStream,
     Tick,
 )
+from hueify.clip import ClipClient
+from hueify.credentials import HueBridgeCredentials
+from hueify.entertainment import MAX_RATE
 from hueify.entertainment import stream as stream_module
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
@@ -45,26 +40,46 @@ SEQUENCE_BYTE = 11
 CHANNELS_AT = HEADER_LENGTH + 36
 
 
-def area_payload(channel_ids: tuple[int, ...] = (0, 1)) -> dict:
-    return {
-        "id": str(AREA_ID),
-        "type": "entertainment_configuration",
-        "metadata": {"name": "TV"},
-        "configuration_type": "screen",
-        "status": "inactive",
-        "channels": [
-            {
-                "channel_id": channel_id,
-                "position": {"x": -1 + channel_id, "y": 0.0, "z": 0.5},
-                "members": [],
-            }
-            for channel_id in channel_ids
-        ],
-    }
+AREA = {
+    "id": str(AREA_ID),
+    "type": "entertainment_configuration",
+    "metadata": {"name": "TV"},
+    "configuration_type": "screen",
+    "channels": [
+        {"channel_id": 0, "position": {"x": -1.0, "y": 0.0, "z": 0.5}, "members": []},
+        {"channel_id": 1, "position": {"x": 0.0, "y": 0.0, "z": 0.5}, "members": []},
+    ],
+}
 
 
-def make_area(channel_ids: tuple[int, ...] = (0, 1)) -> EntertainmentConfiguration:
-    return EntertainmentConfiguration.model_validate(area_payload(channel_ids))
+@dataclass(slots=True)
+class FakeArea:
+    """The REST side of one area. It counts reads and records start and stop."""
+
+    status: str | None = "inactive"
+    reads: int = 0
+    actions: list[str] = field(default_factory=list)
+    rejections: dict[str, list[str | httpx2.RequestError]] = field(default_factory=dict)
+
+    def respond(self, request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path.endswith(f"entertainment_configuration/{AREA_ID}")
+        if request.method == "GET":
+            self.reads += 1
+            return httpx2.Response(
+                200, json={"data": [{**AREA, "status": self.status}]}
+            )
+        action = json.loads(request.content)["action"]
+        self.actions.append(action)
+        if self.rejections.get(action):
+            return self._reject(self.rejections[action].pop(0))
+        self.status = "active" if action == "start" else "inactive"
+        return httpx2.Response(200, json={"data": []})
+
+    @staticmethod
+    def _reject(reason: str | httpx2.RequestError) -> httpx2.Response:
+        if isinstance(reason, httpx2.RequestError):
+            raise reason
+        return httpx2.Response(200, json={"errors": [{"description": reason}]})
 
 
 class FakeConnection:
@@ -110,19 +125,18 @@ class FakeDtls:
 
 
 @pytest.fixture
-def credentials() -> HueBridgeCredentials:
-    return HueBridgeCredentials(
+def area() -> FakeArea:
+    return FakeArea()
+
+
+@pytest_asyncio.fixture
+async def clip(area: FakeArea) -> AsyncIterator[ClipClient]:
+    credentials = HueBridgeCredentials(
         hue_bridge_ip=BRIDGE_IP, hue_app_key=APP_KEY, hue_client_key=CLIENT_KEY
     )
-
-
-@pytest.fixture
-def areas() -> AsyncMock:
-    namespace = AsyncMock(spec=EntertainmentNamespace)
-    namespace.get_one.return_value = make_area()
-    namespace.start.return_value = HueApiResponse[ResourceIdentifier]()
-    namespace.stop.return_value = HueApiResponse[ResourceIdentifier]()
-    return namespace
+    transport = httpx2.MockTransport(area.respond)
+    async with ClipClient(credentials, transport=transport) as client:
+        yield client
 
 
 @pytest.fixture
@@ -135,21 +149,14 @@ def dtls(connection: FakeConnection, monkeypatch: pytest.MonkeyPatch) -> FakeDtl
     return FakeDtls(connection).install(monkeypatch)
 
 
-def make_stream(
-    areas: AsyncMock,
-    credentials: HueBridgeCredentials,
-    area: object | None = None,
-    rate: int = MAX_RATE,
-) -> EntertainmentStream:
-    return EntertainmentStream(
-        area if area is not None else make_area(), areas, credentials, rate
-    )
+def make_stream(clip: ClipClient, rate: int = MAX_RATE) -> EntertainmentStream:
+    return EntertainmentStream(clip, AREA_ID, rate=rate)
 
 
 class TestOpening:
     @pytest.mark.asyncio
     async def test_client_emits_retries_for_each_handshake_phase(
-        self, impatient_handshake, monkeypatch
+        self, area: FakeArea, impatient_handshake, monkeypatch
     ) -> None:
         bridge = FakeBridge(hellos_to_drop=1, finished_to_drop=1)
         async with bridge.listen() as port:
@@ -158,17 +165,16 @@ class TestOpening:
                 "connect",
                 partial(DtlsPskConnection.connect, port=port),
             )
-            rest = httpx2.MockTransport(
-                lambda _: httpx2.Response(200, json={"errors": [], "data": []})
-            )
-            async with Hueify("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
+            rest = httpx2.MockTransport(area.respond)
+            async with Hue("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
                 seen: list[RetryEvent] = []
 
-                @hue.on(StreamEvent.RETRY)
+                @hue.events.on_retry
                 async def record(event: RetryEvent) -> None:
                     seen.append(event)
 
-                async with asyncio.timeout(3), hue.entertainment.stream(make_area()):
+                tv = hue.entertainment.by_id(AREA_ID)
+                async with asyncio.timeout(3), tv.stream():
                     assert seen == [
                         RetryEvent(
                             source="entertainment",
@@ -183,85 +189,73 @@ class TestOpening:
 
     @pytest.mark.asyncio
     async def test_bridge_error_response_does_not_connect_or_stop(
-        self, areas: AsyncMock, credentials: HueBridgeCredentials, dtls: FakeDtls
+        self, area: FakeArea, clip: ClipClient, dtls: FakeDtls
     ) -> None:
-        areas.start.return_value = HueApiResponse[ResourceIdentifier](
-            errors=[HueApiError(description="area is busy")]
-        )
-        stream = make_stream(areas, credentials)
+        area.rejections["start"] = ["area is busy"]
+        stream = make_stream(clip)
         with pytest.raises(
             EntertainmentError, match="Could not start entertainment area: area is busy"
         ) as caught:
             await stream.open()
         assert isinstance(caught.value.__cause__, BridgeError)
-        assert caught.value.__cause__.errors == tuple(areas.start.return_value.errors)
         await stream.close()
-        areas.stop.assert_not_awaited()
+        assert area.actions == ["start"]
         assert dtls.connection.connected_to is None
         assert not stream.sending
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.frame
 
-    def test_a_missing_client_key_says_where_to_get_one(
-        self, areas: AsyncMock, without_stored_credentials: None
+    @pytest.mark.asyncio
+    async def test_a_missing_client_key_says_where_to_get_one(
+        self, without_stored_credentials: None
     ) -> None:
-        without_client_key = HueBridgeCredentials(
-            hue_bridge_ip=BRIDGE_IP, hue_app_key=APP_KEY
-        )
+        async with Hue(BRIDGE_IP, APP_KEY) as hue:
+            with pytest.raises(MissingCredentialsError, match="HUE_CLIENT_KEY"):
+                hue.entertainment.by_id(AREA_ID).stream()
 
-        with pytest.raises(MissingCredentialsError, match="HUE_CLIENT_KEY"):
-            EntertainmentStream(make_area(), areas, without_client_key)
-
-    def test_an_impossible_rate_is_refused(
-        self, areas: AsyncMock, credentials: HueBridgeCredentials
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("rate", [0, MAX_RATE + 1])
+    async def test_an_impossible_rate_is_refused(
+        self, clip: ClipClient, rate: int
     ) -> None:
         with pytest.raises(ValueError, match="frames per second"):
-            make_stream(areas, credentials, rate=MAX_RATE + 1)
-        with pytest.raises(ValueError, match="frames per second"):
-            make_stream(areas, credentials, rate=0)
+            make_stream(clip, rate=rate)
 
     @pytest.mark.asyncio
     async def test_starts_the_area_before_handshaking(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials):
-            pass
+        async with make_stream(clip) as stream:
+            assert area.actions == ["start"]
+            assert stream.area.id == AREA_ID
 
-        areas.start.assert_awaited_once_with(AREA_ID)
+        assert area.actions == ["start", "stop"]
         assert connection.connected_to == (BRIDGE_IP, APP_KEY, CLIENT_KEY)
 
     @pytest.mark.asyncio
-    async def test_reads_an_area_that_was_given_by_id(
-        self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
-        dtls: FakeDtls,
-    ) -> None:
-        async with make_stream(areas, credentials, area=AREA_ID) as stream:
-            assert stream.area.id == AREA_ID
-
-        areas.get_one.assert_awaited_once_with(AREA_ID)
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "release_fails, expected_notes, stop_count",
+        ("rejections", "expected_notes", "actions"),
         [
-            (False, [], 1),
-            (True, ["Could not release entertainment area: connection lost"], 2),
+            ([], [], ["start", "stop"]),
+            (
+                [httpx2.ReadError("connection lost")],
+                ["Could not release entertainment area: connection lost"],
+                ["start", "stop", "stop"],
+            ),
         ],
     )
     async def test_gives_the_area_back_when_the_handshake_fails(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         monkeypatch: pytest.MonkeyPatch,
-        release_fails: bool,
+        rejections: list[str | httpx2.RequestError],
         expected_notes: list[str],
-        stop_count: int,
+        actions: list[str],
     ) -> None:
         class Refusing:
             async def connect(self, *args: object, **kwargs: object) -> object:
@@ -271,74 +265,48 @@ class TestOpening:
             return Refusing()
 
         monkeypatch.setattr(stream_module, "_dtls_connection", refusing_connection)
-        if release_fails:
-            areas.stop.side_effect = [
-                httpx2.ReadError("connection lost"),
-                areas.stop.return_value,
-            ]
+        area.rejections["stop"] = [*rejections]
 
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         with pytest.raises(EntertainmentError, match="no answer") as caught:
             await stream.open()
 
-        areas.start.assert_awaited_once()
-        areas.stop.assert_awaited_once_with(AREA_ID)
+        assert area.actions == ["start", "stop"]
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.area
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.frame
         assert getattr(caught.value, "__notes__", []) == expected_notes
         await stream.close()
-        assert areas.stop.await_count == stop_count
-
-    @pytest.mark.asyncio
-    async def test_a_rejected_start_leaves_the_stream_closed(
-        self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
-        dtls: FakeDtls,
-    ) -> None:
-        areas.start.side_effect = EntertainmentError("area is busy")
-        stream = make_stream(areas, credentials)
-
-        with pytest.raises(EntertainmentError, match="area is busy"):
-            await stream.open()
-
-        areas.stop.assert_not_awaited()
-        assert dtls.connection.connected_to is None
-        with pytest.raises(EntertainmentError, match="not open"):
-            _ = stream.area
-        with pytest.raises(EntertainmentError, match="not open"):
-            _ = stream.frame
+        assert area.actions == actions
 
     @pytest.mark.asyncio
     async def test_says_which_extra_is_missing(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setitem(sys.modules, "hueify.entertainment.dtls", None)
 
         with pytest.raises(MissingDependencyError, match=r"hueify\[entertainment\]"):
-            await make_stream(areas, credentials).open()
+            await make_stream(clip).open()
 
-        areas.start.assert_not_awaited()
+        assert area.actions == []
 
     @pytest.mark.asyncio
     async def test_opening_twice_keeps_the_one_session(
-        self, areas: AsyncMock, credentials: HueBridgeCredentials, dtls: FakeDtls
+        self, area: FakeArea, clip: ClipClient, dtls: FakeDtls
     ) -> None:
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         async with stream:
             await stream.open()
-
-        areas.start.assert_awaited_once()
+            assert area.actions == ["start"]
 
     def test_the_frame_is_not_there_before_the_stream_is_open(
-        self, areas: AsyncMock, credentials: HueBridgeCredentials
+        self, clip: ClipClient
     ) -> None:
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
 
         with pytest.raises(EntertainmentError, match="not open"):
             stream.set_all("red")
@@ -350,12 +318,11 @@ class TestSending:
     @pytest.mark.asyncio
     async def test_sends_frames_of_the_area_on_its_own(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             stream.set_all("red")
             await asyncio.sleep(0.15)
 
@@ -366,13 +333,12 @@ class TestSending:
     @pytest.mark.asyncio
     async def test_the_first_frame_carries_the_colors_set_after_opening(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
         """Nothing is sent before the caller has had a chance to paint."""
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             stream.set_all("red")
             await connection.next_frame()
 
@@ -383,12 +349,11 @@ class TestSending:
     @pytest.mark.asyncio
     async def test_keeps_resending_the_last_frame_so_the_area_stays_alive(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             stream.set_all("red")
             for _ in range(3):
                 await connection.next_frame()
@@ -403,12 +368,11 @@ class TestSending:
     @pytest.mark.asyncio
     async def test_a_write_is_never_split_across_two_frames(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             for color in ("red", "blue", "red"):
                 stream.set(0, color)
                 stream.set(1, color)
@@ -424,8 +388,7 @@ class TestSources:
     @pytest.mark.asyncio
     async def test_a_source_paints_every_frame_on_a_rising_clock(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
@@ -434,7 +397,7 @@ class TestSources:
         def render(frame: object, tick: Tick) -> None:
             ticks.append(tick)
 
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             running = asyncio.create_task(stream.run(render))
             await asyncio.sleep(0.1)
             running.cancel()
@@ -448,8 +411,7 @@ class TestSources:
     @pytest.mark.asyncio
     async def test_an_object_with_a_render_method_is_a_source_too(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
@@ -457,7 +419,7 @@ class TestSources:
             def render(self, frame, tick: Tick) -> None:
                 frame.set_all("white", brightness_fraction=0.5)
 
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             running = asyncio.create_task(stream.run(Pulse()))
             await asyncio.sleep(0.05)
             running.cancel()
@@ -468,14 +430,13 @@ class TestSources:
     @pytest.mark.asyncio
     async def test_a_source_that_raises_stops_the_stream_and_says_why(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         dtls: FakeDtls,
     ) -> None:
         def broken(frame: object, tick: Tick) -> None:
             raise ZeroDivisionError("bad envelope")
 
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             with pytest.raises(ZeroDivisionError, match="bad envelope"):
                 await stream.run(broken)
 
@@ -486,12 +447,12 @@ class TestSources:
 class TestFailures:
     @pytest.mark.asyncio
     async def test_wait_closed_preserves_the_failure_after_cleanup(
-        self, areas, credentials, monkeypatch
+        self, clip, monkeypatch
     ):
         error = EntertainmentError("stream gone")
         failed = FakeConnection(fail_on_send=error)
         FakeDtls(failed).install(monkeypatch)
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         async with stream:
             async with asyncio.timeout(1):
                 while stream.sending:
@@ -506,11 +467,11 @@ class TestFailures:
 
     @pytest.mark.asyncio
     async def test_reopening_after_failure_releases_old_connection_and_resets_session(
-        self, areas, credentials, monkeypatch
+        self, area, clip, monkeypatch
     ):
         failed = FakeConnection(fail_on_send=EntertainmentError("stream gone"))
         FakeDtls(failed).install(monkeypatch)
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         await stream.open()
         with pytest.raises(EntertainmentError, match="stream gone"):
             await stream.wait_closed()
@@ -519,22 +480,22 @@ class TestFailures:
         FakeDtls(replacement).install(monkeypatch)
         async with stream:
             assert failed.closed
-            areas.stop.assert_awaited_once_with(AREA_ID)
+            assert area.actions == ["start", "stop", "start"]
             assert stream.sending
             assert stream.error is None
             assert stream.stats.frames_sent == 0
             assert stream.stats.late_frames == 0
             assert stream.stats.started_at > previous_start
         assert replacement.closed
-        assert areas.stop.await_count == 2
+        assert area.actions == ["start", "stop"] * 2
 
     @pytest.mark.asyncio
     async def test_successful_sessions_reset_frame_counts_when_reopened(
-        self, areas, credentials, monkeypatch
+        self, clip, monkeypatch
     ):
         first = FakeConnection()
         FakeDtls(first).install(monkeypatch)
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         async with stream:
             await first.next_frame()
         assert stream.stats.frames_sent > 0
@@ -545,7 +506,7 @@ class TestFailures:
 
     @pytest.mark.asyncio
     async def test_concurrent_open_calls_share_one_connection(
-        self, areas, credentials, dtls, connection, monkeypatch
+        self, area, clip, dtls, connection, monkeypatch
     ):
         entered, release = asyncio.Event(), asyncio.Event()
 
@@ -556,7 +517,7 @@ class TestFailures:
 
         connector = AsyncMock(side_effect=connect)
         monkeypatch.setattr(dtls, "connect", connector)
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         async with AsyncExitStack() as cleanup:
             cleanup.push_async_callback(stream.close)
             async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
@@ -567,20 +528,19 @@ class TestFailures:
                 assert await first is stream
                 assert await second is stream
             connector.assert_awaited_once()
-            areas.start.assert_awaited_once()
+            assert area.actions == ["start"]
         assert connection.closed
 
     @pytest.mark.asyncio
     async def test_a_broken_connection_surfaces_where_it_is_awaited(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         failing = FakeConnection(fail_on_send=EntertainmentError("stream gone"))
         FakeDtls(failing).install(monkeypatch)
 
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             with pytest.raises(EntertainmentError, match="stream gone") as caught:
                 await stream.wait_closed()
 
@@ -594,11 +554,10 @@ class TestFailures:
     @pytest.mark.asyncio
     async def test_cancelling_one_waiter_does_not_stop_the_shared_stream(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             waiting = asyncio.create_task(stream.wait_closed())
             await asyncio.sleep(0)
             waiting.cancel()
@@ -610,81 +569,76 @@ class TestFailures:
     @pytest.mark.asyncio
     async def test_closing_gives_the_area_back_and_closes_the_socket(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         await stream.open()
 
         await stream.close()
 
         assert not stream.sending
         assert connection.closed
-        areas.stop.assert_awaited_once_with(AREA_ID)
+        assert area.actions == ["start", "stop"]
 
     @pytest.mark.asyncio
     async def test_closing_twice_releases_the_area_only_once(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         dtls: FakeDtls,
     ) -> None:
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         await stream.open()
 
         await stream.close()
         await stream.close()
 
-        areas.stop.assert_awaited_once_with(AREA_ID)
+        assert area.actions == ["start", "stop"]
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.area
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("status", [StreamingStatus.ACTIVE, None])
+    @pytest.mark.parametrize("status", ["active", None])
     async def test_rejected_release_raises_and_can_be_retried(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         dtls: FakeDtls,
-        status: StreamingStatus | None,
+        status: str | None,
     ) -> None:
-        error = HueApiError(description="stop rejected")
-        areas.stop.side_effect = [
-            HueApiResponse[ResourceIdentifier](errors=[error]),
-            areas.stop.return_value,
-        ]
-        areas.get_one.return_value = make_area().model_copy(update={"status": status})
-        stream = make_stream(areas, credentials)
+        area.rejections["stop"] = ["stop rejected"]
+        stream = make_stream(clip)
         await stream.open()
+        area.status = status
 
-        with pytest.raises(BridgeError, match="stop rejected") as caught:
+        with pytest.raises(BridgeError, match="stop rejected"):
             await stream.close()
 
-        assert caught.value.errors == (error,)
-        areas.get_one.assert_awaited_once_with(AREA_ID)
+        assert area.reads == 2
         await stream.close()
         await stream.close()
-        assert areas.stop.await_count == 2
+        assert area.actions == ["start", "stop", "stop"]
 
     @pytest.mark.asyncio
     async def test_transport_failure_closes_locally_and_can_retry_release(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
         error = httpx2.ReadError("connection lost")
-        areas.stop.side_effect = [error, areas.stop.return_value]
-        stream = make_stream(areas, credentials)
+        area.rejections["stop"] = [error]
+        stream = make_stream(clip)
         await stream.open()
 
-        with pytest.raises(httpx2.ReadError) as caught:
+        with pytest.raises(BridgeConnectionError, match="connection lost") as caught:
             await stream.close()
 
-        assert caught.value is error
+        assert caught.value.__cause__ is error
         assert not stream.sending
         assert connection.closed
         with pytest.raises(EntertainmentError, match="not open"):
@@ -692,49 +646,45 @@ class TestFailures:
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.area
         await stream.close()
-        areas.stop.assert_awaited_with(AREA_ID)
-        assert areas.stop.await_count == 2
+        assert area.actions == ["start", "stop", "stop"]
 
     @pytest.mark.asyncio
     async def test_an_area_the_bridge_already_took_away_still_closes(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        area: FakeArea,
+        clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        areas.stop.return_value = HueApiResponse[ResourceIdentifier](
-            errors=[HueApiError(description="not streaming")]
-        )
+        area.rejections["stop"] = ["not streaming"]
 
-        async with make_stream(areas, credentials) as stream:
-            pass
+        async with make_stream(clip) as stream:
+            area.status = "inactive"
 
         assert connection.closed
-        areas.get_one.assert_awaited_once_with(AREA_ID)
+        assert area.reads == 2
         await stream.close()
-        areas.stop.assert_awaited_once_with(AREA_ID)
+        assert area.actions == ["start", "stop"]
 
     @pytest.mark.asyncio
     async def test_waiting_on_a_stream_that_was_never_opened_returns(
-        self, areas: AsyncMock, credentials: HueBridgeCredentials
+        self, area: FakeArea, clip: ClipClient
     ) -> None:
-        stream = make_stream(areas, credentials)
+        stream = make_stream(clip)
         await asyncio.wait_for(stream.wait_closed(), timeout=1)
         assert not stream.sending
         assert stream.error is None
-        areas.stop.assert_not_awaited()
+        assert area.actions == []
 
 
 class TestGeometry:
     @pytest.mark.asyncio
     async def test_channels_come_with_the_positions_of_the_area(
         self,
-        areas: AsyncMock,
-        credentials: HueBridgeCredentials,
+        clip: ClipClient,
         dtls: FakeDtls,
     ) -> None:
-        async with make_stream(areas, credentials) as stream:
+        async with make_stream(clip) as stream:
             channels = stream.channels
 
         assert [channel.channel_id for channel in channels] == [0, 1]

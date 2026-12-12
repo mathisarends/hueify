@@ -8,7 +8,7 @@ from hueify import (
     BridgeConnectionError,
     BridgeError,
     Hue,
-    HueError,
+    HueifyError,
     PartialFailureError,
     ResourceNotFoundError,
 )
@@ -25,12 +25,19 @@ from hueify import (
     ],
 )
 async def test_http_errors_keep_cause(
-    hue: Hue, wire, status: int, error: type[HueError]
+    hue: Hue, wire, status: int, error: type[HueifyError]
 ) -> None:
     wire.replies.append(httpx2.Response(status))
     with pytest.raises(error) as caught:
         await hue.lights.read_all()
     assert isinstance(caught.value.__cause__, httpx2.HTTPStatusError)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_answer_means_the_resource_is_gone(hue: Hue, wire) -> None:
+    wire.send()
+    with pytest.raises(ResourceNotFoundError, match="no matching resource"):
+        await hue.lights.by_id(UUID(int=4)).read()
 
 
 @pytest.mark.asyncio
@@ -49,7 +56,7 @@ async def test_partial_read_never_triggers_a_write(hue: Hue, wire, lamp) -> None
         await desk.toggle()
     assert caught.value.errors[0].description == "partial"
     assert len(caught.value.data) == 1
-    assert [r.method for r in wire.requests] == ["GET"]
+    assert wire.methods == ["GET"]
 
 
 @pytest.mark.asyncio

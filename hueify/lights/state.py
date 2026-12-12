@@ -1,11 +1,11 @@
-"""Lighting snapshots contain no client and never perform I/O."""
+"""Snapshots of a light. They hold plain values and never talk to the bridge."""
 
 from dataclasses import dataclass
 from typing import Self
 from uuid import UUID
 
 from hueify.clip import models as m
-from hueify.color import Color, mirek_to_kelvin
+from hueify.color import Color
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,33 +44,15 @@ class LightState:
             name=light.name,
             is_on=light.on.on,
             brightness=light.brightness,
-            color=_color(light),
+            color=shown_color(light),
             reachable=reachable,
             capabilities=LightCapabilities.from_light(light),
         )
 
 
-@dataclass(frozen=True, slots=True)
-class GroupState:
-    id: UUID
-    name: str
-    is_on: bool | None
-    brightness: float | None
-    color: Color | None
-
-    @classmethod
-    def from_service(cls, group: m.Group, service: m.GroupedLight) -> Self:
-        return cls(
-            id=group.id,
-            name=group.name,
-            is_on=service.is_on,
-            brightness=service.brightness,
-            color=_color(service),
-        )
-
-
-def _color(light: m.Light | m.GroupedLight) -> Color | None:
+def shown_color(light: m.Light | m.GroupedLight) -> Color | None:
+    """Prefer the white temperature: the bridge reports a coordinate for both modes."""
     white = light.color_temperature
     if white is not None and white.mirek is not None and white.mirek_valid is not False:
-        return Color.kelvin(mirek_to_kelvin(white.mirek))
+        return Color.from_mirek(white.mirek)
     return Color(light.xy) if light.xy is not None else None

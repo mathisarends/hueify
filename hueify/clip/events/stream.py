@@ -18,7 +18,7 @@ from hueify.clip.events.connection import (
     StreamConnection,
 )
 from hueify.clip.events.queue import DEFAULT_EVENT_QUEUE_SIZE, EventQueue
-from hueify.clip.events.retry import RetryEmitter, RetryEvent
+from hueify.clip.events.retry import RetryEvent, RetryHandler, RetrySubscriptions
 from hueify.clip.events.sse import ServerSentEventStream
 from hueify.clip.models import HueEvent
 from hueify.credentials import HueBridgeCredentials
@@ -45,10 +45,9 @@ class EventStream:
         *,
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
         verify_ssl: bool | ssl.SSLContext = False,
-        emit_retry: RetryEmitter | None = None,
     ) -> None:
         self._policy = policy if policy is not None else ReconnectPolicy()
-        self._emit_retry = emit_retry
+        self._retry_handlers = RetrySubscriptions()
         self._retries = 0
         self._bus = EventBus()
         self._queue = EventQueue(self._bus, queue_size)
@@ -96,25 +95,49 @@ class EventStream:
 
     @overload
     def on[T: HueEvent](
-        self, resource_type: EventResourceType, handler: EventHandler[T]
+        self,
+        resource_type: EventResourceType,
+        handler: EventHandler[T],
+        *,
+        model: type[HueEvent] = HueEvent,
+        resource_id: UUID | None = None,
     ) -> EventHandler[T]: ...
 
     @overload
     def on[T: HueEvent](
-        self, resource_type: EventResourceType, handler: None = None
+        self,
+        resource_type: EventResourceType,
+        handler: None = None,
+        *,
+        model: type[HueEvent] = HueEvent,
+        resource_id: UUID | None = None,
     ) -> Callable[[EventHandler[T]], EventHandler[T]]: ...
 
     def on[T: HueEvent](
         self,
         resource_type: EventResourceType,
         handler: EventHandler[T] | None = None,
+        *,
+        model: type[HueEvent] = HueEvent,
+        resource_id: UUID | None = None,
     ) -> EventHandler[T] | Callable[[EventHandler[T]], EventHandler[T]]:
-        return self._bus.on(resource_type, handler)
+        """Subscribe to a resource type, or to every type with ``"*"``.
+
+        Works before the stream starts and does not start it. Pass
+        ``resource_id`` to follow one resource.
+        """
+        return self._bus.on(
+            resource_type, handler, model=model, resource_id=resource_id
+        )
 
     def off[T: HueEvent](
-        self, resource_type: EventResourceType, handler: EventHandler[T]
+        self,
+        resource_type: EventResourceType,
+        handler: EventHandler[T],
+        *,
+        resource_id: UUID | None = None,
     ) -> None:
-        self._bus.off(resource_type, handler)
+        self._bus.off(resource_type, handler, resource_id=resource_id)
 
     def on_connection_change(self, handler: ConnectionHandler) -> ConnectionHandler:
         """Register a handler for connection loss and recovery."""
@@ -122,6 +145,17 @@ class EventStream:
 
     def off_connection_change(self, handler: ConnectionHandler) -> None:
         self._connection.off_change(handler)
+
+    def on_retry(self, handler: RetryHandler) -> RetryHandler:
+        """Observe upcoming retries of this stream and of entertainment sessions."""
+        return self._retry_handlers.subscribe(handler)
+
+    def off_retry(self, handler: RetryHandler) -> None:
+        self._retry_handlers.unsubscribe(handler)
+
+    def report_retry(self, event: RetryEvent) -> None:
+        """Tell the ``on_retry`` handlers without waiting for them."""
+        self._retry_handlers.emit(event)
 
     def ensure_started(self) -> None:
         """Schedule one shared supervisor from a synchronous decorator."""
@@ -137,12 +171,8 @@ class EventStream:
         queue = asyncio.Queue[T](self._queue_size)
         overflow = False
 
-        async def receive(event: HueEvent) -> None:
+        async def receive(event: T) -> None:
             nonlocal overflow
-            if not isinstance(event, model) or (
-                resource_id is not None and resource_id != event.id
-            ):
-                return
             try:
                 queue.put_nowait(event)
             except asyncio.QueueFull:
@@ -156,7 +186,7 @@ class EventStream:
 
         task = self._supervisor()
         task.add_done_callback(finish)
-        self.on(resource_type, receive)
+        self.on(resource_type, receive, model=model, resource_id=resource_id)
         try:
             while True:
                 try:
@@ -171,7 +201,7 @@ class EventStream:
             if not task.cancelled() and (error := task.result()) is not None:
                 raise error
         finally:
-            self.off(resource_type, receive)
+            self.off(resource_type, receive, resource_id=resource_id)
             task.remove_done_callback(finish)
             queue.shutdown(immediate=True)
 
@@ -237,7 +267,10 @@ class EventStream:
     async def close(self) -> None:
         """Permanently stop the stream when its owning client closes."""
         self._closed = True
-        await self.stop()
+        try:
+            await self.stop()
+        finally:
+            await self._retry_handlers.close()
 
     def _supervisor(self) -> asyncio.Task[Exception | None]:
         if self._closed:
@@ -291,15 +324,14 @@ class EventStream:
 
             delay = backoff.next_delay()
             self._retries += 1
-            if self._emit_retry is not None:
-                self._emit_retry(
-                    RetryEvent(
-                        source="sse",
-                        attempt=self._retries,
-                        max_retries=limit,
-                        delay_seconds=delay,
-                    )
+            self.report_retry(
+                RetryEvent(
+                    source="sse",
+                    attempt=self._retries,
+                    max_retries=limit,
+                    delay_seconds=delay,
                 )
+            )
             logger.info("Reconnecting to the event stream in %.1fs", delay)
             await asyncio.sleep(delay)
 

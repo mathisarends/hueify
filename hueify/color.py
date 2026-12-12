@@ -1,17 +1,14 @@
-"""Conversions between developer-friendly colors and the Hue CIE xy space."""
+"""One color type, and the arithmetic between RGB, kelvin and CIE xy."""
 
 from dataclasses import dataclass
 from typing import Self
 
 from hueify.clip import ColorXY
 
-# Both to_xy and encode_frame accept plain RGB triples from callers.
+# Colors and frames accept plain RGB triples from callers.
 type RGBChannels[T] = tuple[T, T, T]  # smelt: ignore[TYP007] -- Public tuple input.
 type RGB = RGBChannels[int]
-type ColorLike = str | RGB | ColorXY
-
-MIREK_MINIMUM = 153
-MIREK_MAXIMUM = 500
+type ColorLike = Color | ColorXY | RGB | str
 
 NAMED_COLORS: dict[str, RGB] = {
     "black": (0, 0, 0),
@@ -33,64 +30,99 @@ NAMED_COLORS: dict[str, RGB] = {
     "cool_white": (212, 235, 255),
 }
 
+# The bridge accepts white temperatures between 6500 and 2000 kelvin.
+_MIREK_MINIMUM = 153
+_MIREK_MAXIMUM = 500
+
 
 @dataclass(frozen=True, slots=True)
 class Color:
-    """A CIE coordinate or a temperature in kelvin. Use the named constructors."""
+    """What a light shows: a CIE coordinate, and the temperature if it is white.
 
-    value: ColorXY | int
+    Build one with a ``from_`` constructor. A color carries no brightness, so
+    dark RGB values keep their hue and lose their darkness.
+    """
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.value, ColorXY) and not _positive_kelvin(self.value):
-            raise ValueError("A color needs CIE xy coordinates or positive kelvin")
+    xy: ColorXY
+    kelvin: int | None = None
 
     @classmethod
-    def rgb(cls, red: int, green: int, blue: int) -> Self:
+    def from_rgb(cls, red: int, green: int, blue: int) -> Self:
+        """Read channels from 0 to 255, not fractions."""
         if any(type(channel) is not int for channel in (red, green, blue)):
             raise ValueError("RGB channels must be integers")
-        return cls(rgb_to_xy((red, green, blue)))
+        return cls(_rgb_to_xy((red, green, blue)))
 
     @classmethod
-    def hex(cls, value: str) -> Self:
-        return cls(rgb_to_xy(hex_to_rgb(value)))
+    def from_hex(cls, value: str) -> Self:
+        """Read ``#rgb`` or ``#rrggbb``, with or without the hash."""
+        return cls(_rgb_to_xy(_parse_hex(value)))
 
     @classmethod
-    def named(cls, name: str) -> Self:
-        key = name.strip().casefold().replace(" ", "_").replace("-", "_")
-        if key not in NAMED_COLORS:
+    def from_name(cls, name: str) -> Self:
+        """Look up one of ``NAMED_COLORS``, such as ``"warm white"``."""
+        rgb = _find_name(name)
+        if rgb is None:
             raise ValueError(f"Unknown color name {name!r}")
-        return cls(rgb_to_xy(NAMED_COLORS[key]))
+        return cls(_rgb_to_xy(rgb))
 
     @classmethod
-    def xy(cls, x: float, y: float) -> Self:
+    def from_xy(cls, x: float, y: float) -> Self:
         return cls(ColorXY(x=x, y=y))
 
     @classmethod
-    def kelvin(cls, value: int) -> Self:
-        return cls(value)
+    def from_kelvin(cls, kelvin: int) -> Self:
+        """White light, from warm (2000) to cool (6500)."""
+        if type(kelvin) is not int or kelvin <= 0:
+            raise ValueError(f"A temperature needs positive kelvin, got {kelvin!r}")
+        return cls(_kelvin_to_xy(kelvin), kelvin)
 
-    @property
-    def coordinates(self) -> ColorXY | None:
-        return self.value if isinstance(self.value, ColorXY) else None
+    @classmethod
+    def from_mirek(cls, mirek: int) -> Self:
+        """White light in the unit of the bridge, one million divided by kelvin."""
+        if mirek <= 0:
+            raise ValueError(f"A temperature needs positive mirek, got {mirek!r}")
+        return cls.from_kelvin(round(1_000_000 / mirek))
 
     @property
     def mirek(self) -> int | None:
-        return kelvin_to_mirek(self.value) if isinstance(self.value, int) else None
+        """The temperature in the range the bridge accepts, if this is white."""
+        if self.kelvin is None:
+            return None
+        mirek = round(1_000_000 / self.kelvin)
+        return max(_MIREK_MINIMUM, min(mirek, _MIREK_MAXIMUM))
+
+    @property
+    def rgb(self) -> RGB:
+        """The screen color at full brightness."""
+        return _xy_to_rgb(self.xy)
+
+    @property
+    def hex(self) -> str:
+        red, green, blue = self.rgb
+        return f"#{red:02x}{green:02x}{blue:02x}"
 
 
-def to_xy(color: ColorLike) -> ColorXY:
-    if isinstance(color, ColorXY):
+def to_color(color: ColorLike) -> Color:
+    if isinstance(color, Color):
         return color
-    return rgb_to_xy(to_rgb(color))
+    if isinstance(color, ColorXY):
+        return Color(color)
+    return Color(_rgb_to_xy(to_rgb(color)))
 
 
-def to_rgb(color: str | RGB) -> RGB:
+def to_rgb(color: ColorLike) -> RGB:
+    """Resolve a color to RGB. Values given as RGB stay exact."""
     if isinstance(color, str):
-        return _parse_color_name(color)
+        return _parse_text(color)
+    if isinstance(color, Color):
+        return color.rgb
+    if isinstance(color, ColorXY):
+        return _xy_to_rgb(color)
     return _validated_rgb(color)
 
 
-def rgb_to_xy(rgb: RGB) -> ColorXY:
+def _rgb_to_xy(rgb: RGB) -> ColorXY:
     red, green, blue = (_gamma_expand(channel / 255) for channel in _validated_rgb(rgb))
 
     x = red * 0.649926 + green * 0.103455 + blue * 0.197109
@@ -103,77 +135,73 @@ def rgb_to_xy(rgb: RGB) -> ColorXY:
     return ColorXY(x=round(x / total, 4), y=round(y / total, 4))
 
 
-def xy_to_rgb(xy: ColorXY, brightness: float = 100.0) -> RGB:
+def _xy_to_rgb(xy: ColorXY) -> RGB:
     if xy.y == 0:
         return (0, 0, 0)
 
-    luminance = max(0.0, min(brightness, 100.0)) / 100
-    x = (luminance / xy.y) * xy.x
-    z = (luminance / xy.y) * (1 - xy.x - xy.y)
+    x = xy.x / xy.y
+    z = (1 - xy.x - xy.y) / xy.y
 
-    red = x * 1.656492 - luminance * 0.354851 - z * 0.255038
-    green = -x * 0.707196 + luminance * 1.655397 + z * 0.036152
-    blue = x * 0.051713 - luminance * 0.121364 + z * 1.011530
+    red = x * 1.656492 - 0.354851 - z * 0.255038
+    green = -x * 0.707196 + 1.655397 + z * 0.036152
+    blue = x * 0.051713 - 0.121364 + z * 1.011530
 
     channels = [_gamma_compress(channel) for channel in (red, green, blue)]
-    peak = max(channels)
-    if peak > 1:
-        channels = [channel / peak for channel in channels]
-
+    peak = max(1.0, *channels)
     red_out, green_out, blue_out = (
-        round(max(0.0, min(channel, 1.0)) * 255) for channel in channels
+        round(max(0.0, channel / peak) * 255) for channel in channels
     )
     return (red_out, green_out, blue_out)
 
 
-def xy_to_hex(xy: ColorXY, brightness: float = 100.0) -> str:
-    red, green, blue = xy_to_rgb(xy, brightness)
-    return f"#{red:02x}{green:02x}{blue:02x}"
+def _kelvin_to_xy(kelvin: int) -> ColorXY:
+    """Approximate the Planckian locus with the cubic splines of Kim et al."""
+    t = 1000 / max(1667, min(kelvin, 25_000))
+    if t >= 0.25:
+        x = -0.2661239 * t**3 - 0.2343589 * t**2 + 0.8776956 * t + 0.179910
+    else:
+        x = -3.0258469 * t**3 + 2.1070379 * t**2 + 0.2226347 * t + 0.240390
+
+    if kelvin <= 2222:
+        y = -1.1063814 * x**3 - 1.34811020 * x**2 + 2.18555832 * x - 0.20219683
+    elif kelvin <= 4000:
+        y = -0.9549476 * x**3 - 1.37418593 * x**2 + 2.09137015 * x - 0.16748867
+    else:
+        y = 3.0817580 * x**3 - 5.87338670 * x**2 + 3.75112997 * x - 0.37001483
+    return ColorXY(x=round(x, 4), y=round(y, 4))
 
 
-def kelvin_to_mirek(kelvin: int) -> int:
-    if kelvin <= 0:
-        raise ValueError("Color temperature in kelvin must be positive")
-    return _clamp_mirek(round(1_000_000 / kelvin))
-
-
-def mirek_to_kelvin(mirek: int) -> int:
-    if mirek <= 0:
-        raise ValueError("Color temperature in mirek must be positive")
-    return round(1_000_000 / mirek)
-
-
-def hex_to_rgb(hex_color: str) -> RGB:
-    value = hex_color.strip().lstrip("#")
-    if len(value) == 3:
-        value = "".join(channel * 2 for channel in value)
-    if len(value) != 6:
-        raise ValueError(
-            f"Invalid hex color {hex_color!r}: expected '#rgb' or '#rrggbb'"
-        )
-    try:
-        return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
-    except ValueError as error:
-        raise ValueError(f"Invalid hex color {hex_color!r}") from error
-
-
-def _clamp_mirek(mirek: int) -> int:
-    return max(MIREK_MINIMUM, min(mirek, MIREK_MAXIMUM))
-
-
-def _parse_color_name(color: str) -> RGB:
-    normalized = color.strip().lower().replace(" ", "_").replace("-", "_")
-    if named := NAMED_COLORS.get(normalized):
+def _parse_text(text: str) -> RGB:
+    named = _find_name(text)
+    if named is not None:
         return named
     try:
-        return hex_to_rgb(color)
+        return _parse_hex(text)
     except ValueError as error:
-        if color.strip().startswith("#"):
+        if text.strip().startswith("#"):
             raise
         raise ValueError(
-            f"Unknown color {color!r}: expected a hex string like '#ff8800', "
+            f"Unknown color {text!r}: expected a hex string like '#ff8800', "
             f"an (r, g, b) tuple or one of {', '.join(sorted(NAMED_COLORS))}"
         ) from error
+
+
+def _find_name(name: str) -> RGB | None:
+    key = name.strip().casefold().replace(" ", "_").replace("-", "_")
+    return NAMED_COLORS.get(key)
+
+
+def _parse_hex(text: str) -> RGB:
+    digits = text.strip().removeprefix("#")
+    if len(digits) == 3:
+        digits = "".join(digit * 2 for digit in digits)
+    if len(digits) != 6:
+        raise ValueError(f"Invalid hex color {text!r}: expected '#rgb' or '#rrggbb'")
+    try:
+        red, green, blue = bytes.fromhex(digits)
+    except ValueError as error:
+        raise ValueError(f"Invalid hex color {text!r}") from error
+    return (red, green, blue)
 
 
 def _validated_rgb(rgb: RGB) -> RGB:
@@ -191,8 +219,4 @@ def _gamma_expand(channel: float) -> float:
 def _gamma_compress(channel: float) -> float:
     if channel <= 0.0031308:
         return 12.92 * channel
-    return 1.055 * (max(channel, 0.0) ** (1 / 2.4)) - 0.055
-
-
-def _positive_kelvin(value: int) -> bool:
-    return type(value) is int and value > 0
+    return 1.055 * channel ** (1 / 2.4) - 0.055

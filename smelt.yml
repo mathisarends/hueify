@@ -16,6 +16,8 @@ architecture:
     # runtime cycles can prevent the library from loading.
     type_checking: include
     type_checking_cycles: ignore
+  # Hue -> domains -> handles -> clip. Domains stay independent of each other,
+  # except that a group is made of lights and scenes.
   layers:
     models:
       modules: [hueify.clip.models, hueify.errors]
@@ -24,58 +26,45 @@ architecture:
       modules: [hueify.credentials]
       may_depend_on: [models]
       third_party: {default: deny, allow: [pydantic, pydantic_settings]}
-    color:
-      modules: [hueify.color]
-      may_depend_on: [models]
-      third_party: {default: deny}
+    clip:
+      modules: [hueify.clip]
+      may_depend_on: [models, credentials]
+      third_party: {default: deny, allow: [httpx2, pydantic]}
     onboarding:
       modules: [hueify.onboarding]
       may_depend_on: [models, credentials]
       third_party: {default: deny, allow: [httpx2, pydantic]}
-    http:
-      modules: [hueify.clip.http]
-      may_depend_on: [models, credentials]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
-    events:
-      modules: [hueify.clip.events]
-      may_depend_on: [models, credentials]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
-    resources:
-      modules: [hueify.resources]
-      may_depend_on: [models, color, http]
-      third_party: {default: deny, allow: [pydantic]}
-    streaming:
-      modules:
-        - hueify.entertainment.crypto
-        - hueify.entertainment.dtls
-        - hueify.entertainment.namespace
-        - hueify.entertainment.protocol
-        - hueify.entertainment.records
-        - hueify.entertainment.source
-        - hueify.entertainment.stream
-      may_depend_on: [models, credentials, color, http, resources, events]
-      third_party: {default: deny, allow: [httpx2, cryptography]}
-    catalog:
-      modules: [hueify.hueify]
-      may_depend_on: [models, credentials, http, resources, events, streaming]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
+    values:
+      modules: [hueify.color, hueify.duration]
+      may_depend_on: [clip]
+      third_party: {default: deny}
     handles:
       modules: [hueify.handles]
-      may_depend_on: [catalog, models, resources, events]
+      may_depend_on: [clip, models]
       third_party: {default: deny, allow: [httpx2, pydantic]}
-    domains:
-      modules:
-        - hueify.lights
-        - hueify.groups
-        - hueify.scenes
-        - hueify.devices
-        - hueify.sensors
-        - hueify.entertainment.area
-      may_depend_on: [handles, catalog, models, color, resources, streaming]
+    lights:
+      modules: [hueify.lights]
+      may_depend_on: [handles, clip, models, values]
       third_party: {default: deny}
+    scenes:
+      modules: [hueify.scenes]
+      may_depend_on: [handles, clip, models, values]
+      third_party: {default: deny}
+    groups:
+      modules: [hueify.groups]
+      may_depend_on: [lights, scenes, handles, clip, models, values]
+      third_party: {default: deny}
+    devices:
+      modules: [hueify.devices, hueify.sensors]
+      may_depend_on: [handles, clip, models]
+      third_party: {default: deny}
+    entertainment:
+      modules: [hueify.entertainment]
+      may_depend_on: [handles, clip, models, values]
+      third_party: {default: deny, allow: [cryptography]}
     client:
       modules: [hueify.client]
-      may_depend_on: [domains, handles, catalog, models, events]
+      may_depend_on: [lights, groups, scenes, devices, entertainment, clip, credentials]
       third_party: {default: deny, allow: [httpx2]}
   packages:
     bridge:
@@ -86,20 +75,18 @@ architecture:
       match: hueify.clip.*
       public: ['.']
       test_access: mirrored
-    entertainment:
-      match: hueify.entertainment
-      public: ['.', area]
-      test_access: mirrored
+    entertainment: {match: hueify.entertainment, public: ['.'], test_access: mirrored}
     handles: {match: hueify.handles, public: ['.'], test_access: mirrored}
     lights: {match: hueify.lights, public: ['.'], test_access: mirrored}
     onboarding: {match: hueify.onboarding, public: ['.'], test_access: mirrored}
-    resources: {match: hueify.resources, public: ['.'], test_access: mirrored}
-
 tests:
   layout: mirror
   mirror_suffixes: true
 
 style:
+  navigation:
+    # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
+    namespace_types: [hueify.clip.ClipClient]
   dataclass_options: [slots]
   str_enum_values: explicit
   reexports: all
@@ -108,11 +95,7 @@ rules:
   frameworks/prefer-pydantic-model: warning
   visibility/foreign-package-reexport: warning
 
-# Both entries cover code that the endpoint rewrite replaces.
 ignore:
-  - rule: visibility/internal-public-module-symbol
-    paths: [hueify/color.py]
-    reason: The former package exported these conversions.
-  - rule: visibility/test-only-public-function
-    paths: [hueify/color.py]
-    reason: The former package exported these conversions.
+  - rule: complexity/excess-attribute-depth
+    paths: [hueify/groups.py, hueify/lights/**, hueify/scenes.py, hueify/sensors.py]
+    reason: The inherited _clip is the ClipClient namespace, which Smelt cannot infer.

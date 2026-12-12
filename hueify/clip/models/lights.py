@@ -194,6 +194,9 @@ class AlertState(HueModel):
     action_values: list[str] | None = None
 
 
+type SignalName = Literal["no_signal", "on_off", "on_off_color", "alternating"]
+
+
 class SignalingState(HueModel):
     signal: str | None = None
     duration: Milliseconds | None = Field(default=None, ge=0, le=65534000)
@@ -205,7 +208,7 @@ class SignalingState(HueModel):
 
 
 class SignalingUpdate(HueRequest):
-    signal: Literal["no_signal", "on_off", "on_off_color", "alternating"]
+    signal: SignalName
     duration: Milliseconds | None = Field(default=None, ge=0, le=65534000)
     color: list[ColorState] | None = Field(default=None, min_length=1, max_length=2)
 
@@ -294,7 +297,7 @@ class LightStateMixin:
     """
 
     on: OnState | None
-    dimming: DimmingState | None
+    dimming: DimmingState | DimmingEventState | None
     color_temperature: ColorTemperatureState | None
     color: ColorState | None
 

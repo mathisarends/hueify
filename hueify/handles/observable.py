@@ -1,20 +1,15 @@
-"""Typed event sources shared by collections and individual handles."""
+"""Change events, the same way on collections and on single handles."""
 
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
 from uuid import UUID
 
-from hueify.clip.events import EventHandler, EventStream
+from hueify.clip import EventHandler, EventStream
 from hueify.clip.models import HueEvent, ResourceType
 
 
-@dataclass(slots=True)
-class _Binding[E: HueEvent]:
-    handler: EventHandler[E]
-    receive: EventHandler[HueEvent]
-
-
 class Observable[E: HueEvent]:
+    """Follows one resource type, or one resource when an ID is given."""
+
     def __init__(
         self,
         events: EventStream,
@@ -24,32 +19,26 @@ class Observable[E: HueEvent]:
         resource_id: UUID | None = None,
     ) -> None:
         self._events = events
-        self._kind = kind
+        self._event_kind = kind
         self._event_model = model
-        self._resource_id = resource_id
-        self._subscriptions: list[_Binding[E]] = []
+        self._event_source = resource_id
 
     def watch(self) -> AsyncGenerator[E]:
-        """Iterate partial changes, including sparse deletion events."""
-        return self._events.watch(self._kind, self._event_model, self._resource_id)
+        """Iterate over changes. An event contains only the fields that changed."""
+        return self._events.watch(
+            self._event_kind, self._event_model, resource_id=self._event_source
+        )
 
     def on_change(self, handler: EventHandler[E]) -> EventHandler[E]:
-        """Subscribe in a running event loop. Remove with off_change on this source."""
-
-        async def receive(event: HueEvent) -> None:
-            if isinstance(event, self._event_model) and (
-                self._resource_id is None or self._resource_id == event.id
-            ):
-                await handler(event)
-
+        """Call the handler for every change. Needs a running event loop."""
         self._events.ensure_started()
-        self._subscriptions.append(_Binding(handler, receive))
-        self._events.on(self._kind, receive)
-        return handler
+        return self._events.on(
+            self._event_kind,
+            handler,
+            model=self._event_model,
+            resource_id=self._event_source,
+        )
 
     def off_change(self, handler: EventHandler[E]) -> None:
-        for binding in self._subscriptions:
-            if binding.handler == handler:
-                self._events.off(self._kind, binding.receive)
-                self._subscriptions.remove(binding)
-                return
+        """Stop calling the handler, also if another handle of this ID added it."""
+        self._events.off(self._event_kind, handler, resource_id=self._event_source)

@@ -2,8 +2,7 @@
 
 import asyncio
 
-from hueify import ConnectionStatus, Hue
-from hueify.clip.models import LightEvent
+from hueify import ConnectionStatus, Hue, LightEvent
 
 
 async def main() -> None:

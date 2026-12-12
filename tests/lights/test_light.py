@@ -1,111 +1,152 @@
-import json
-from datetime import timedelta
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import pytest
 
-from hueify import Color, Hue
+from hueify import Color, Hue, Light
+
+type Command = Callable[[Light], Awaitable[None]]
+
+ORANGE = Color.from_xy(0.5, 0.4)
+BLUE = Color.from_xy(0.2, 0.3)
 
 
 @pytest.mark.asyncio
-async def test_by_id_is_local_and_controls_use_one_write(hue: Hue, wire) -> None:
-    light = hue.lights.by_id(str(UUID(int=1)))
-    assert light.name is None
-    assert wire.requests == []
-    wire.send()
-    assert (
-        await light.on(
-            brightness=60, color=Color.kelvin(2700), fade=timedelta(milliseconds=500)
-        )
-        is None
-    )
-    wire.send()
-    await light.set(brightness=0, fade=0)
-    wire.send()
-    await light.off(fade=1.5)
-    assert wire.paths == [f"light/{light.id}"] * 3
-    assert [json.loads(r.content) for r in wire.requests] == [
-        {
-            "on": {"on": True},
-            "dimming": {"brightness": 60},
-            "color_temperature": {"mirek": 370},
-            "dynamics": {"duration": 500},
-        },
-        {"dimming": {"brightness": 0}, "dynamics": {"duration": 0}},
-        {"on": {"on": False}, "dynamics": {"duration": 1500}},
-    ]
-
-
-@pytest.mark.asyncio
-async def test_toggle_uses_fresh_state_and_color_does_not_send_temperature(
-    hue: Hue, wire, lamp
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        (
+            lambda light: light.effect("cosmos", speed=0),
+            {
+                "on": {"on": True},
+                "effects_v2": {
+                    "action": {"effect": "cosmos", "parameters": {"speed": 0}}
+                },
+            },
+        ),
+        (
+            lambda light: light.effect("candle", color=Color.from_kelvin(2700)),
+            {
+                "on": {"on": True},
+                "effects_v2": {
+                    "action": {
+                        "effect": "candle",
+                        "parameters": {"color_temperature": {"mirek": 370}},
+                    }
+                },
+            },
+        ),
+        (
+            lambda light: light.stop_effect(),
+            {"effects_v2": {"action": {"effect": "no_effect"}}},
+        ),
+        (
+            lambda light: light.timed_effect("sunrise", duration=30),
+            {
+                "on": {"on": True},
+                "timed_effects": {"effect": "sunrise", "duration": 30000},
+            },
+        ),
+        (
+            lambda light: light.stop_timed_effect(),
+            {"timed_effects": {"effect": "no_effect"}},
+        ),
+        (
+            lambda light: light.gradient([ORANGE, BLUE], mode="interpolated_palette"),
+            {
+                "on": {"on": True},
+                "gradient": {
+                    "mode": "interpolated_palette",
+                    "points": [
+                        {"color": {"xy": {"x": 0.5, "y": 0.4}}},
+                        {"color": {"xy": {"x": 0.2, "y": 0.3}}},
+                    ],
+                },
+            },
+        ),
+        (
+            lambda light: light.set_powerup("last_on_state"),
+            {"powerup": {"preset": "last_on_state"}},
+        ),
+    ],
+)
+async def test_commands_send_exact_bridge_payloads(
+    hue: Hue, wire, command: Command, payload: dict
 ) -> None:
-    desk = hue.lights.by_id(lamp["id"])
-    wire.send(lamp)
-    wire.send()
-    await desk.toggle()
-    wire.send()
-    await desk.set(color=Color.xy(0.5, 0.4))
-    assert [r.method for r in wire.requests] == ["GET", "PUT", "PUT"]
-    assert json.loads(wire.requests[1].content) == {"on": {"on": False}}
-    assert json.loads(wire.requests[2].content) == {
-        "color": {"xy": {"x": 0.5, "y": 0.4}}
-    }
-
-
-@pytest.mark.asyncio
-async def test_light_snapshots_and_optional_device_connectivity(
-    hue: Hue, wire, lamp
-) -> None:
-    wire.send(lamp)
-    (state,) = await hue.lights.read_all()
-    assert state.brightness == 35
-    assert state.color == Color.kelvin(2703)
-    assert state.reachable is None
-    assert state.capabilities.supports_temperature
-    wire.send(lamp)
-    wire.send(
-        {
-            "id": str(UUID(int=9)),
-            "type": "zigbee_connectivity",
-            "owner": lamp["owner"],
-            "status": "connected",
-        }
-    )
-    desk = hue.lights.by_id(state.id)
-    snapshot = await desk.read(include_reachability=True)
-    assert snapshot.reachable is True
-    assert wire.paths == ["light", f"light/{desk.id}", "zigbee_connectivity"]
-
-
-@pytest.mark.asyncio
-async def test_effect_and_relative_steps(hue: Hue, wire) -> None:
     light = hue.lights.by_id(UUID(int=1))
     wire.send()
-    await light.effect("candle", speed=0.4)
-    wire.send()
-    await light.stop_effect()
-    wire.send()
-    await light.brighten(15)
-    wire.send()
-    await light.dim(5)
-    bodies = [json.loads(r.content) for r in wire.requests]
-    assert bodies[0]["effects_v2"]["action"] == {
-        "effect": "candle",
-        "parameters": {"speed": 0.4},
-    }
-    assert bodies[1] == {"effects_v2": {"action": {"effect": "no_effect"}}}
-    assert bodies[2] == {"dimming_delta": {"action": "up", "brightness_delta": 15}}
-    assert bodies[3] == {"dimming_delta": {"action": "down", "brightness_delta": 5}}
+
+    await command(light)
+
+    assert wire.methods == ["PUT"]
+    assert wire.paths == [f"light/{light.id}"]
+    assert wire.written == [payload]
 
 
 @pytest.mark.asyncio
-async def test_invalid_settings_do_not_write(hue: Hue, wire) -> None:
-    desk = hue.lights.by_id(UUID(int=1))
+@pytest.mark.parametrize(
+    "command",
+    [
+        lambda light: light.effect("candle", speed=1.1),
+        lambda light: light.timed_effect("sunrise", duration=-1),
+        lambda light: light.timed_effect("sunrise", duration=21601),
+        lambda light: light.gradient([ORANGE]),
+        lambda light: light.gradient([ORANGE] * 6),
+        lambda light: light.set_powerup("custom"),
+    ],
+)
+async def test_invalid_commands_fail_before_network_io(
+    hue: Hue, wire, command: Command
+) -> None:
     with pytest.raises(ValueError):
-        await desk.on(brightness=101)
-    with pytest.raises(ValueError):
-        await desk.set()
-    with pytest.raises(ValueError):
-        await desk.off(fade=-1)
+        await command(hue.lights.by_id(UUID(int=1)))
     assert wire.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "reachable"),
+    [
+        ("connected", True),
+        ("disconnected", False),
+        ("connectivity_issue", False),
+        ("unidirectional_incoming", None),
+    ],
+)
+async def test_reachability_comes_from_the_device(
+    hue: Hue, wire, lamp, status: str, reachable: bool | None
+) -> None:
+    connection = {
+        "id": str(UUID(int=9)),
+        "type": "zigbee_connectivity",
+        "owner": lamp["owner"],
+        "status": status,
+    }
+    other = {**connection, "owner": {"rid": str(UUID(int=7)), "rtype": "device"}}
+    wire.send(lamp)
+    wire.send(other, connection)
+
+    state = await hue.lights.by_id(lamp["id"]).read(include_reachability=True)
+
+    assert state.reachable is reachable
+    assert wire.paths == [f"light/{lamp['id']}", "zigbee_connectivity"]
+
+
+@pytest.mark.asyncio
+async def test_a_light_without_a_connection_has_unknown_reachability(
+    hue: Hue, wire, lamp
+) -> None:
+    wire.send(lamp)
+    wire.send()
+    state = await hue.lights.by_id(lamp["id"]).read(include_reachability=True)
+    assert state.reachable is None
+
+
+@pytest.mark.asyncio
+async def test_a_plain_read_costs_one_request(hue: Hue, wire, lamp) -> None:
+    desk = hue.lights.by_id(lamp["id"])
+    wire.send(lamp)
+    assert (await desk.read()).reachable is None
+    wire.send(lamp)
+    assert (await desk.capabilities()).supports_temperature
+    assert wire.paths == [f"light/{desk.id}"] * 2

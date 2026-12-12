@@ -161,6 +161,7 @@ from hueify.clip.models.lights import (
     PowerupState,
     SignalingState,
     SignalingUpdate,
+    SignalName,
     TimedEffectsState,
 )
 from hueify.clip.models.motion_areas import (
@@ -189,7 +190,6 @@ from hueify.clip.models.scenes import (
     SceneMetadataUpdate,
     ScenePalette,
     SceneRecall,
-    SceneRecallRequest,
     SceneStatus,
     SceneStatusValue,
     SceneUpdate,
@@ -424,7 +424,6 @@ __all__ = [
     "SceneMetadataUpdate",
     "ScenePalette",
     "SceneRecall",
-    "SceneRecallRequest",
     "SceneStatus",
     "SceneStatusValue",
     "SceneUpdate",
@@ -433,6 +432,7 @@ __all__ = [
     "ServiceGroup",
     "ServiceGroupEvent",
     "ServiceGroupUpdate",
+    "SignalName",
     "SignalingState",
     "SignalingUpdate",
     "SmartScene",

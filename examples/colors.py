@@ -5,11 +5,11 @@ import asyncio
 from hueify import Color, Hue
 
 PALETTE = (
-    Color.kelvin(2700),
-    Color.hex("#ff8800"),
-    Color.rgb(0, 128, 255),
-    Color.named("gold"),
-    Color.xy(0.5, 0.4),
+    Color.from_kelvin(2700),
+    Color.from_hex("#ff8800"),
+    Color.from_rgb(0, 128, 255),
+    Color.from_name("gold"),
+    Color.from_xy(0.5, 0.4),
 )
 
 STEP_SECONDS = 2
@@ -20,9 +20,10 @@ async def main() -> None:
         desk = await hue.lights.by_name("Desk")
         capabilities = await desk.capabilities()
         for color in PALETTE:
-            if color.coordinates is not None and not capabilities.supports_color:
+            is_white = color.kelvin is not None
+            if is_white and not capabilities.supports_temperature:
                 continue
-            if color.mirek is not None and not capabilities.supports_temperature:
+            if not is_white and not capabilities.supports_color:
                 continue
             await desk.on(color=color, fade=1)
             await asyncio.sleep(STEP_SECONDS)

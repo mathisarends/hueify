@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from hueify import EventStream
+from hueify.clip import EventStream
 
 
 @asynccontextmanager

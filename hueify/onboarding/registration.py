@@ -3,7 +3,7 @@ import asyncio
 import httpx2
 from pydantic import BaseModel, TypeAdapter
 
-from hueify.clip import HueApiError
+from hueify.clip.models import HueApiError
 from hueify.errors import BridgeError, HueifyError
 
 

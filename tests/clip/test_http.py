@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from pydantic import TypeAdapter, ValidationError
 
-from hueify.clip import HttpClient
+from hueify.clip.http import HttpClient
 from hueify.clip.models import HueApiResponse, Light, LightUpdate, OnState, ResourceType
 from hueify.credentials import HueBridgeCredentials
 

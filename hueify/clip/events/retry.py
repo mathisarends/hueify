@@ -2,19 +2,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from enum import Enum
 from typing import Literal
 from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
 type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
-
-
-class StreamEvent(Enum):
-    """Local stream notifications accepted by Hueify.on and Hueify.off."""
-
-    RETRY = "retry"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -36,7 +29,6 @@ class RetryEvent:
         return f"{source}: retrying {self.attempt}{limit} {when}{phase}"
 
 
-type RetryEmitter = Callable[[RetryEvent], None]
 type RetryHandler = Callable[[RetryEvent], Awaitable[None]]
 
 

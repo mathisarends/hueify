@@ -7,10 +7,10 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from hueify import EventStream, ReconnectPolicy
-from hueify.clip.events import EventBus
+from hueify import ReconnectPolicy
+from hueify.clip import EventStream, LightEvent
+from hueify.clip.events.bus import EventBus
 from hueify.clip.events.queue import EventQueue
-from hueify.clip.models import LightEvent
 from hueify.credentials import HueBridgeCredentials
 
 from .streams import managed_stream

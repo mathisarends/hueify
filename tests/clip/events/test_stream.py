@@ -11,7 +11,6 @@ from hueify.clip.events import (
     ConnectionStatus,
     EventStream,
     ReconnectPolicy,
-    RetryEmitter,
     RetryEvent,
     stream,
 )
@@ -57,14 +56,22 @@ class _FakeModule:
         return getattr(self._real_module, name)
 
 
-def make_events(
-    policy: ReconnectPolicy | None = None, emit_retry: RetryEmitter | None = None
-) -> EventStream:
+def make_events(policy: ReconnectPolicy | None = None) -> EventStream:
     credentials = HueBridgeCredentials(
         hue_bridge_ip="192.168.1.1",
         hue_app_key="a" * 20,
     )
-    return EventStream(credentials, policy, emit_retry=emit_retry)
+    return EventStream(credentials, policy)
+
+
+def record_retries(events: EventStream) -> list[RetryEvent]:
+    retries: list[RetryEvent] = []
+
+    @events.on_retry
+    async def record(event: RetryEvent) -> None:
+        retries.append(event)
+
+    return retries
 
 
 def make_light_event() -> LightEvent:
@@ -377,8 +384,8 @@ class TestReconnecting:
         # A backoff this long would outlast the test, and no retry is allowed
         # at all - so the reconnect below can only be the immediate reopen.
         policy = ReconnectPolicy(initial_backoff=60, max_backoff=60, max_retries=0)
-        retried: list[RetryEvent] = []
-        events = make_events(policy, emit_retry=retried.append)
+        events = make_events(policy)
+        retried = record_retries(events)
         reopened = asyncio.Event()
         attempts = 0
 
@@ -435,8 +442,8 @@ class TestReconnecting:
                 max_backoff=60,
                 max_retries=0,
             )
-            retried: list[RetryEvent] = []
-            events = make_events(policy, emit_retry=retried.append)
+            events = make_events(policy)
+            retried = record_retries(events)
             monkeypatch.setattr(
                 events._stream, "_url", f"http://127.0.0.1:{port}/eventstream/clip/v2"
             )
@@ -452,8 +459,8 @@ class TestReconnecting:
     async def test_a_bridge_that_never_answers_counts_as_a_failure(self) -> None:
         # The same timeout before the stream opened is no idle stream: the
         # bridge accepted the connection and then said nothing at all.
-        retried: list[RetryEvent] = []
-        events = make_events(INSTANT_RETRY, emit_retry=retried.append)
+        events = make_events(INSTANT_RETRY)
+        retried = record_retries(events)
         error = httpx2.ReadTimeout("no response")
         attempts = 0
 
@@ -531,8 +538,8 @@ class TestReconnecting:
 
     @pytest.mark.asyncio
     async def test_retry_count_resets_on_recovery_and_auth_failure_emits_no_retry(self):
-        retried: list[RetryEvent] = []
-        events = make_events(INSTANT_RETRY, emit_retry=retried.append)
+        events = make_events(INSTANT_RETRY)
+        retried = record_retries(events)
         attempts = 0
 
         def respond(request: httpx2.Request) -> httpx2.Response:

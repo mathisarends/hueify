@@ -1,7 +1,8 @@
 import random
 from unittest.mock import patch
 
-from hueify.clip.events import Backoff, ReconnectPolicy
+from hueify import ReconnectPolicy
+from hueify.clip.events.backoff import Backoff
 
 
 def make_backoff(**overrides: float) -> Backoff:

@@ -8,30 +8,32 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import TYPE_CHECKING, Self
+from uuid import UUID
 
-import httpx2
-
-from hueify.clip import (
+from hueify.clip import ClipClient, RetryEvent
+from hueify.clip.events import HandshakePhase
+from hueify.clip.models import (
     EntertainmentChannel,
     EntertainmentConfiguration,
+    EntertainmentConfigurationUpdate,
+    StreamAction,
     StreamingStatus,
 )
-from hueify.clip.events import HandshakePhase, RetryEmitter, RetryEvent
 from hueify.color import ColorLike
-from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment.protocol import Frame
 from hueify.entertainment.source import Renderer, Tick, as_renderer
 from hueify.errors import (
+    AuthenticationError,
     BridgeError,
     EntertainmentError,
     MissingCredentialsError,
     MissingDependencyError,
+    ResourceNotFoundError,
 )
-from hueify.resources import ResourceId
+from hueify.handles import single, write
 
 if TYPE_CHECKING:
     from hueify.entertainment.dtls import DtlsPskConnection
-    from hueify.entertainment.namespace import EntertainmentNamespace
 
 logger = logging.getLogger(__name__)
 
@@ -53,23 +55,15 @@ class EntertainmentStream:
     """A fixed-rate streaming session for one entertainment area."""
 
     def __init__(
-        self,
-        area: EntertainmentConfiguration | ResourceId,
-        areas: EntertainmentNamespace,
-        credentials: HueBridgeCredentials,
-        rate: int = DEFAULT_RATE,
-        *,
-        emit_retry: RetryEmitter | None = None,
+        self, clip: ClipClient, area_id: UUID, *, rate: int = DEFAULT_RATE
     ) -> None:
         _validate_rate(rate)
-        if credentials.hue_client_key is None:
+        if clip.credentials.hue_client_key is None:
             raise MissingCredentialsError(_MISSING_CLIENT_KEY_MESSAGE)
 
-        self._requested_area = area
-        self._areas = areas
-        self._credentials = credentials
+        self._clip = clip
+        self._area_id = area_id
         self._rate = rate
-        self._emit_retry = emit_retry
 
         self._area: EntertainmentConfiguration | None = None
         self._frame: Frame | None = None
@@ -179,36 +173,23 @@ class EntertainmentStream:
 
         await self._close()
         connection_type = _dtls_connection()
-        area = await self._resolve_area()
+        area = await single(self._clip.entertainment.get(self._area_id))
         frame = Frame(channel.channel_id for channel in area.channels)
-        response = await self._areas.start(area.id)
         try:
-            response.raise_for_errors()
+            await self._request(StreamAction.START)
         except BridgeError as error:
             raise EntertainmentError(
                 f"Could not start entertainment area: {error}"
             ) from error
         self._area = area
 
-        def report_retry(phase: HandshakePhase, attempt: int, limit: int) -> None:
-            if self._emit_retry is not None:
-                self._emit_retry(
-                    RetryEvent(
-                        source="entertainment",
-                        phase=phase,
-                        area_id=area.id,
-                        attempt=attempt,
-                        max_retries=limit,
-                        delay_seconds=0.0,
-                    )
-                )
-
+        credentials = self._clip.credentials
         try:
             self._connection = await connection_type.connect(
-                self._credentials.hue_bridge_ip,
-                self._credentials.hue_app_key,
-                str(self._credentials.hue_client_key),
-                on_retry=report_retry,
+                credentials.hue_bridge_ip,
+                credentials.hue_app_key,
+                str(credentials.hue_client_key),
+                on_retry=self._report_retry,
             )
         except BaseException as error:
             try:
@@ -277,10 +258,21 @@ class EntertainmentStream:
                 self._late_frames += 1
                 deadline = now + interval
 
-    async def _resolve_area(self) -> EntertainmentConfiguration:
-        if isinstance(self._requested_area, EntertainmentConfiguration):
-            return self._requested_area
-        return await self._areas.get_one(self._requested_area)
+    async def _request(self, action: StreamAction) -> None:
+        update = EntertainmentConfigurationUpdate(action=action)
+        await write(self._clip.entertainment.update(self._area_id, update))
+
+    def _report_retry(self, phase: HandshakePhase, attempt: int, limit: int) -> None:
+        self._clip.events.report_retry(
+            RetryEvent(
+                source="entertainment",
+                phase=phase,
+                area_id=self._area_id,
+                attempt=attempt,
+                max_retries=limit,
+                delay_seconds=0.0,
+            )
+        )
 
     async def _stop_sender(self) -> None:
         if self._sender is None:
@@ -293,16 +285,15 @@ class EntertainmentStream:
     async def _release_area(self) -> None:
         if self._area is None:
             return
-        area_id = self._area.id
         try:
-            response = await self._areas.stop(area_id)
-            response.raise_for_errors()
-        except (BridgeError, httpx2.HTTPStatusError):
+            await self._request(StreamAction.STOP)
+        except (BridgeError, AuthenticationError, ResourceNotFoundError):
             # The bridge may have released the area before receiving our stop.
             # Preserve the stop error if a fresh read cannot confirm that.
             status = None
             with contextlib.suppress(Exception):
-                status = (await self._areas.get_one(area_id)).status
+                area = await single(self._clip.entertainment.get(self._area_id))
+                status = area.status
             if status != StreamingStatus.INACTIVE:
                 raise
         self._area = None
@@ -331,5 +322,5 @@ _MISSING_CLIENT_KEY_MESSAGE = (
     "one.\n"
     "The bridge only hands it out while registering an application. Call "
     "`hueify.onboarding.setup()` and set HUE_CLIENT_KEY from its output, or pass "
-    "client_key to Hueify() directly."
+    "client_key to Hue() directly."
 )

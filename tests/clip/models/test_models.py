@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from hueify import EntertainmentConfigurationEvent
 from hueify.clip.models import (
     ButtonConfiguration,
     DynamicsState,
@@ -285,8 +286,6 @@ def test_event_message_rejects_an_event_without_an_id() -> None:
     ("status", "expected"), [(None, None), ("active", True), ("inactive", False)]
 )
 def test_partial_entertainment_events_only_report_included_status(status, expected):
-    from hueify.clip.models import EntertainmentConfigurationEvent
-
     payload = {"id": UUID(int=1), "metadata": {"name": "Renamed"}}
     if status is not None:
         payload["status"] = status

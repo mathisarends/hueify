@@ -17,7 +17,7 @@ async def main() -> None:
         response.raise_for_errors()
         lights = response.data
         if lights:
-            device = await hue.clip.resources.get_one(lights[0].owner)
+            device = await hue.clip.resources.get(lights[0].owner)
             print("first light belongs to:", device.model_dump(mode="json"))
 
 

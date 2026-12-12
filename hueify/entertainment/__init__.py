@@ -1,4 +1,6 @@
-from hueify.entertainment.namespace import EntertainmentNamespace
+"""Entertainment areas, and the DTLS streams that drive their lights."""
+
+from hueify.entertainment.area import EntertainmentArea, EntertainmentAreas
 from hueify.entertainment.protocol import (
     MAX_CHANNELS,
     ColorSpace,
@@ -22,7 +24,8 @@ __all__ = [
     "MAX_RATE",
     "MIN_RATE",
     "ColorSpace",
-    "EntertainmentNamespace",
+    "EntertainmentArea",
+    "EntertainmentAreas",
     "EntertainmentStream",
     "Frame",
     "FrameSource",

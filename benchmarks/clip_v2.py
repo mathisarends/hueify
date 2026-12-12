@@ -12,10 +12,12 @@ from uuid import UUID
 import httpx2
 from pydantic import TypeAdapter
 
-from hueify import LightNamespace, RawNamespace, ResourceRegistry
-from hueify.clip import HttpClient
-from hueify.clip.events import EventBus
-from hueify.clip.models import HueApiResponse, Light, LightEvent, LightUpdate
+from hueify import LightEvent, Lights
+from hueify.clip import ClipClient
+from hueify.clip.events.bus import (  # smelt: ignore[ARC007] -- Times one internal.
+    EventBus,
+)
+from hueify.clip.models import HueApiResponse, Light, LightUpdate, OnState
 from hueify.credentials import HueBridgeCredentials
 
 RESOURCE_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -84,38 +86,31 @@ async def main() -> None:
         200, json={"data": [{"rid": str(RESOURCE_ID), "rtype": "light"}], "errors": []}
     )
     credentials = HueBridgeCredentials(HUE_BRIDGE_IP="192.0.2.1", HUE_APP_KEY="a" * 40)
-    async with HttpClient(credentials) as client:
-        await client.close()
-        client._client = httpx2.AsyncClient(transport=MemoryTransport(read, write))
-        adapter = TypeAdapter(HueApiResponse[Light])
-        update = LightUpdate(on={"on": True})
-        namespace = LightNamespace(client)
+    transport = MemoryTransport(read, write)
+    async with ClipClient(credentials, transport=transport) as clip:
+        lights = Lights(clip)
+        update = LightUpdate(on=OnState(on=True))
         bus = EventBus()
         event = LightEvent(id=RESOURCE_ID)
 
-        await measure(
-            "GET 200 lights (in-memory HTTP)", lambda: client.get("light", adapter), 300
-        )
+        async def construct() -> ClipClient:
+            return ClipClient(credentials, transport=transport)
+
+        await measure("GET 200 lights (in-memory HTTP)", clip.lights.list, 300)
         await measure(
             "PUT response (in-memory HTTP)",
-            lambda: client.put("light/id", update),
+            lambda: clip.lights.update(RESOURCE_ID, update),
             2000,
         )
         await measure(
             "Exact name lookup (in-memory HTTP)",
-            lambda: namespace.find_by_name("Light 100"),
+            lambda: lights.by_name("Light 100"),
             300,
         )
         await measure("Event without subscribers", lambda: bus.dispatch(event), 20000)
+        await measure("Client construction", construct, 2000)
 
-        async def registry() -> ResourceRegistry:
-            return ResourceRegistry(client, [namespace])
-
-        async def raw() -> RawNamespace:
-            return RawNamespace("light", client)
-
-        await measure("Resource registry construction", registry, 2000)
-        await measure("Raw namespace construction", raw, 10000)
+        adapter = TypeAdapter(HueApiResponse[Light])
         measure_peak_memory(
             "200 lights via json() + validate_python()",
             lambda: adapter.validate_python(read.json()),

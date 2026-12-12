@@ -4,8 +4,8 @@ from uuid import UUID
 
 import pytest
 
-from hueify.clip.events import EventBus
-from hueify.clip.models import LightEvent, ResourceType, SceneEvent
+from hueify.clip.events.bus import EventBus
+from hueify.clip.models import HueEvent, LightEvent, ResourceType, SceneEvent
 
 
 def light_event(brightness: float = 80.0) -> LightEvent:
@@ -52,8 +52,46 @@ class TestSubscribe:
 
         handler.assert_awaited_once_with(event)
 
+    @pytest.mark.asyncio
+    async def test_a_resource_filter_passes_only_that_resource(self) -> None:
+        bus = EventBus()
+        handler = AsyncMock()
+        bus.on(ResourceType.LIGHT, handler, resource_id=UUID(int=1))
+        event = light_event()
+
+        await bus.dispatch(event)
+        await bus.dispatch(LightEvent(id=UUID(int=2)))
+
+        handler.assert_awaited_once_with(event)
+
+    @pytest.mark.asyncio
+    async def test_a_model_filter_skips_events_of_an_unknown_shape(self) -> None:
+        bus = EventBus()
+        typed, untyped = AsyncMock(), AsyncMock()
+        bus.on(ResourceType.LIGHT, typed, model=LightEvent)
+        bus.on(ResourceType.LIGHT, untyped)
+
+        await bus.dispatch(HueEvent(id=UUID(int=1), type=ResourceType.LIGHT))
+
+        typed.assert_not_awaited()
+        untyped.assert_awaited_once()
+
 
 class TestUnsubscribe:
+    @pytest.mark.asyncio
+    async def test_removing_a_handler_keeps_its_other_filters(self) -> None:
+        bus = EventBus()
+        handler = AsyncMock()
+        bus.on(ResourceType.LIGHT, handler, resource_id=UUID(int=1))
+        bus.on(ResourceType.LIGHT, handler, resource_id=UUID(int=2))
+
+        bus.off(ResourceType.LIGHT, handler, resource_id=UUID(int=2))
+        await bus.dispatch(LightEvent(id=UUID(int=2)))
+        handler.assert_not_awaited()
+
+        await bus.dispatch(light_event())
+        handler.assert_awaited_once()
+
     @pytest.mark.asyncio
     async def test_unsubscribed_handler_is_not_called(self) -> None:
         bus = EventBus()

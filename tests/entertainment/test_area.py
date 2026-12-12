@@ -3,12 +3,8 @@ from uuid import UUID
 
 import pytest
 
-from hueify import (
-    EntertainmentArea,
-    EntertainmentConfiguration,
-    EntertainmentStream,
-    Hue,
-)
+from hueify import EntertainmentArea, EntertainmentStream, Hue
+from hueify.clip.models import EntertainmentConfiguration
 
 
 @pytest.mark.asyncio

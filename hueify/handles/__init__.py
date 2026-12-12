@@ -3,18 +3,17 @@
 from hueify.handles.calls import results, single, write
 from hueify.handles.collection import (
     Collection,
-    Handle,
-    NativeCollection,
-    Reference,
+    ModelCollection,
     Selection,
     exact_match,
 )
+from hueify.handles.handle import Handle, ModelHandle
 
 __all__ = [
     "Collection",
     "Handle",
-    "NativeCollection",
-    "Reference",
+    "ModelCollection",
+    "ModelHandle",
     "Selection",
     "exact_match",
     "results",

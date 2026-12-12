@@ -1,68 +1,108 @@
-import json
 from uuid import UUID
 
 import pytest
 
-from hueify import Hue, LightControl, UnsupportedCapabilityError
+from hueify import Color, GroupState, Hue, UnsupportedCapabilityError
+
+GROUPED_LIGHT_ID = UUID(int=4)
 
 
-async def cozy(target: LightControl) -> None:
-    await target.on(brightness=30, fade=1)
+def grouped_light(**state: object) -> dict:
+    return {"id": str(GROUPED_LIGHT_ID), "type": "grouped_light", **state}
 
 
 @pytest.mark.asyncio
-async def test_room_commands_reuse_discovered_service_and_refresh_state(
+async def test_a_room_from_a_lookup_knows_its_light_service(
     hue: Hue, wire, office
 ) -> None:
     wire.send(office)
     room = await hue.rooms.by_name("Office")
     wire.send()
-    await cozy(room)
+    await room.on(brightness=30, fade=1)
     wire.send()
     await room.off()
-    service = f"grouped_light/{UUID(int=4)}"
+
+    service = f"grouped_light/{GROUPED_LIGHT_ID}"
     assert wire.paths == ["room", service, service]
-    wire.send(office)
-    wire.send({"id": str(UUID(int=4)), "type": "grouped_light", "on": {"on": False}})
-    state = await room.read()
-    assert state.id == room.id
-    assert state.is_on is False
-    assert wire.paths[-2:] == [f"room/{room.id}", service]
 
 
 @pytest.mark.asyncio
-async def test_zone_resolves_once_and_matches_light_children(
-    hue: Hue, wire, office, lamp
+async def test_a_zone_from_an_id_asks_for_its_light_service_once(
+    hue: Hue, wire, office
 ) -> None:
-    data = {
-        **office,
-        "type": "zone",
-        "children": [{"rid": lamp["id"], "rtype": "light"}],
-    }
     zone = hue.zones.by_id(office["id"])
-    wire.send(data)
+    wire.send({**office, "type": "zone"})
     wire.send()
-    await cozy(zone)
+    await zone.on()
     wire.send()
     await zone.dim(10)
-    wire.send(data)
-    wire.send(lamp)
-    (desk,) = await zone.lights.list()
-    assert str(desk.id) == lamp["id"]
-    assert wire.paths == [
-        f"zone/{zone.id}",
-        f"grouped_light/{UUID(int=4)}",
-        f"grouped_light/{UUID(int=4)}",
-        f"zone/{zone.id}",
-        "light",
-    ]
-    assert json.loads(wire.requests[1].content)["dynamics"] == {"duration": 1000}
+
+    service = f"grouped_light/{GROUPED_LIGHT_ID}"
+    assert wire.paths == [f"zone/{zone.id}", service, service]
 
 
 @pytest.mark.asyncio
-async def test_missing_service_does_not_send_a_command(hue: Hue, wire, office) -> None:
+async def test_reading_a_room_combines_the_group_with_its_light(
+    hue: Hue, wire, office
+) -> None:
+    room = hue.rooms.by_id(office["id"])
+    wire.send(office)
+    wire.send(
+        grouped_light(
+            on={"on": True},
+            dimming={"brightness": 40},
+            color={"xy": {"x": 0.5, "y": 0.4}},
+        )
+    )
+
+    assert await room.read() == GroupState(
+        id=room.id,
+        name="Office",
+        is_on=True,
+        brightness=40,
+        color=Color.from_xy(0.5, 0.4),
+    )
+    assert wire.paths == [f"room/{room.id}", f"grouped_light/{GROUPED_LIGHT_ID}"]
+
+
+@pytest.mark.asyncio
+async def test_reading_all_rooms_costs_two_requests(hue: Hue, wire, office) -> None:
+    empty = {
+        **office,
+        "id": str(UUID(int=7)),
+        "metadata": {"name": "Attic", "archetype": "attic"},
+        "services": [],
+    }
+    wire.send(office, empty)
+    wire.send(grouped_light(on={"on": False}))
+
+    assert await hue.rooms.read_all() == [
+        GroupState(id=UUID(office["id"]), name="Office", is_on=False),
+        GroupState(id=UUID(int=7), name="Attic"),
+    ]
+    assert wire.paths == ["room", "grouped_light"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_on", [True, False])
+async def test_toggling_a_room_reads_the_shared_light(
+    hue: Hue, wire, office, is_on: bool
+) -> None:
+    room = hue.rooms.by_id(office["id"])
+    wire.send(office)
+    wire.send(grouped_light(on={"on": is_on}))
+    wire.send()
+
+    await room.toggle()
+
+    assert wire.methods == ["GET", "GET", "PUT"]
+    assert wire.written == [{"on": {"on": not is_on}}]
+
+
+@pytest.mark.asyncio
+async def test_a_room_without_lights_sends_no_command(hue: Hue, wire, office) -> None:
     room = hue.rooms.by_id(office["id"])
     wire.send({**office, "services": []})
-    with pytest.raises(UnsupportedCapabilityError, match="Office"):
+    with pytest.raises(UnsupportedCapabilityError, match="Office has no lights"):
         await room.on()
     assert wire.paths == [f"room/{room.id}"]

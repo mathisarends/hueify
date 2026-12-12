@@ -2,8 +2,7 @@ from collections.abc import Iterable, Mapping
 from enum import IntEnum
 from uuid import UUID
 
-from hueify.clip import ColorXY
-from hueify.color import ColorLike, RGBChannels, to_rgb, xy_to_rgb
+from hueify.color import ColorLike, RGBChannels, to_rgb
 
 HEADER_LENGTH = 16
 AREA_ID_LENGTH = 36
@@ -84,11 +83,7 @@ def to_stream_rgb(color: ColorLike, *, brightness_fraction: float = 1.0) -> Rgb:
             f"Brightness must be between 0 and 1, got {brightness_fraction}"
         )
 
-    if isinstance(color, ColorXY):
-        red, green, blue = xy_to_rgb(color)
-    else:
-        red, green, blue = to_rgb(color)
-
+    red, green, blue = to_rgb(color)
     scale = brightness_fraction / _UINT8_MAX
     return (red * scale, green * scale, blue * scale)
 

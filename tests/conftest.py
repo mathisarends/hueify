@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -6,11 +7,13 @@ import httpx2
 import pytest
 import pytest_asyncio
 
-from hueify import Hue, Hueify
+from hueify import Hue
 
 
 @dataclass(slots=True)
 class Wire:
+    """A bridge that answers with prepared replies and records every request."""
+
     requests: list[httpx2.Request] = field(default_factory=list)
     replies: list[httpx2.Response | httpx2.RequestError] = field(default_factory=list)
 
@@ -26,8 +29,20 @@ class Wire:
         self.replies.append(httpx2.Response(200, json={"data": data, "errors": errors}))
 
     @property
+    def methods(self) -> list[str]:
+        return [request.method for request in self.requests]
+
+    @property
     def paths(self) -> list[str]:
-        return [r.url.path.removeprefix("/clip/v2/resource/") for r in self.requests]
+        prefix = "/clip/v2/resource"
+        return [
+            request.url.path.removeprefix(prefix).lstrip("/")
+            for request in self.requests
+        ]
+
+    @property
+    def written(self) -> list[dict]:
+        return [json.loads(item.content) for item in self.requests if item.content]
 
 
 @pytest.fixture
@@ -39,9 +54,18 @@ def wire() -> Wire:
 async def hue(wire: Wire) -> AsyncIterator[Hue]:
     async with Hue(
         "192.0.2.1", "a" * 40, transport=httpx2.MockTransport(wire.respond)
-    ) as sdk:
-        yield sdk
-    assert not wire.replies
+    ) as client:
+        yield client
+    assert not wire.replies, "Prepared replies were not requested"
+
+
+@pytest.fixture
+def without_stored_credentials(tmp_path, monkeypatch) -> None:
+    """Hide the environment and any ``.env`` in the working directory."""
+    monkeypatch.delenv("HUE_BRIDGE_IP", raising=False)
+    monkeypatch.delenv("HUE_APP_KEY", raising=False)
+    monkeypatch.delenv("HUE_CLIENT_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture
@@ -66,34 +90,3 @@ def office() -> dict:
         "children": [{"rid": str(UUID(int=2)), "rtype": "device"}],
         "services": [{"rid": str(UUID(int=4)), "rtype": "grouped_light"}],
     }
-
-
-@pytest.fixture
-def without_stored_credentials(tmp_path, monkeypatch):
-    """Hide the environment and any ``.env`` in the working directory."""
-    monkeypatch.delenv("HUE_BRIDGE_IP", raising=False)
-    monkeypatch.delenv("HUE_APP_KEY", raising=False)
-    monkeypatch.delenv("HUE_CLIENT_KEY", raising=False)
-    monkeypatch.chdir(tmp_path)
-
-
-@pytest_asyncio.fixture
-async def bridge():
-    requests: list[httpx2.Request] = []
-    responses: list[dict | int] = []
-
-    def respond(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        result = responses.pop(0)
-        return httpx2.Response(
-            result if isinstance(result, int) else 200,
-            json={} if isinstance(result, int) else result,
-        )
-
-    async with Hueify(
-        bridge_ip="192.168.1.10",
-        app_key="a" * 40,
-        transport=httpx2.MockTransport(respond),
-    ) as hue:
-        yield hue, requests, responses
-        assert not responses, "Expected HTTP responses were not consumed"

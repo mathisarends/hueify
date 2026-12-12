@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from hueify.clip.events import ConnectionStatus, StreamConnection
+from hueify import ConnectionStatus
+from hueify.clip.events.connection import StreamConnection
 
 
 class TestState:
