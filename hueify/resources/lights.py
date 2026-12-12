@@ -24,7 +24,7 @@ from hueify.resources.base import ResourceId, UpdateNamespace
 from hueify.resources.controls import (
     LightCommands,
     Transition,
-    _transition_to_milliseconds,
+    transition_to_milliseconds,
 )
 
 
@@ -104,14 +104,12 @@ class LightNamespace(LightCommands, UpdateNamespace[Light, LightUpdate]):
             "random_pixelated",
         }:
             raise ValueError("Unknown gradient mode")
+        points = [GradientPoint(color=ColorState(xy=xy)) for xy in colors]
         return await self.update(
             light_id,
             LightUpdate(
                 on=OnState(on=True),
-                gradient=GradientUpdate(
-                    points=[GradientPoint(color=ColorState(xy=xy)) for xy in colors],
-                    mode=mode,
-                ),
+                gradient=GradientUpdate(points=points, mode=mode),
             ),
         )
 
@@ -132,7 +130,7 @@ class LightNamespace(LightCommands, UpdateNamespace[Light, LightUpdate]):
                     effect=effect,
                     duration=None
                     if duration is None
-                    else _transition_to_milliseconds(duration),
+                    else transition_to_milliseconds(duration),
                 ),
             ),
         )

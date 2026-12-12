@@ -5,6 +5,7 @@ from hueify.entertainment.protocol import (
     Frame,
     encode_frame,
     frame_length,
+    to_stream_rgb,
 )
 from hueify.entertainment.source import FrameSource, Renderer, Tick
 from hueify.entertainment.stream import (
@@ -30,4 +31,5 @@ __all__ = [
     "Tick",
     "encode_frame",
     "frame_length",
+    "to_stream_rgb",
 ]

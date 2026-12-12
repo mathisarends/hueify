@@ -1,15 +1,17 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import httpx2
 import pytest
 
-from hueify.onboarding.discovery import DiscoveredBridge, discover_bridges
+from hueify.onboarding import DiscoveredBridge, discover_bridges
 
 
-def response_with(payload: list) -> MagicMock:
-    response = MagicMock()
-    response.json.return_value = payload
-    return response
+def response_with(payload: list, status: int = 200) -> httpx2.Response:
+    return httpx2.Response(
+        status,
+        json=payload,
+        request=httpx2.Request("GET", "https://discovery.meethue.com/"),
+    )
 
 
 @pytest.mark.asyncio
@@ -35,10 +37,7 @@ async def test_discover_bridges_raises_when_none_are_found() -> None:
 
 @pytest.mark.asyncio
 async def test_discover_bridges_propagates_http_errors() -> None:
-    response = MagicMock()
-    response.raise_for_status.side_effect = httpx2.HTTPStatusError(
-        "service unavailable", request=MagicMock(), response=MagicMock()
-    )
+    response = response_with([], status=503)
     with patch.object(httpx2.AsyncClient, "get", new_callable=AsyncMock) as get:
         get.return_value = response
 

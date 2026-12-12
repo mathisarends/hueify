@@ -163,6 +163,7 @@ def _resource_name(resource: BaseModel) -> str | None:
 
 
 def _similarity(normalized_name: str, candidate: str) -> float:
-    return SequenceMatcher(
+    matcher = SequenceMatcher(
         None, normalized_name, _normalized(candidate), autojunk=False
-    ).ratio()
+    )
+    return matcher.ratio()

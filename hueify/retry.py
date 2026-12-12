@@ -6,9 +6,9 @@ from enum import Enum
 from typing import Literal
 from uuid import UUID
 
-type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
-
 logger = logging.getLogger(__name__)
+
+type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
 
 
 class StreamEvent(Enum):
@@ -24,14 +24,14 @@ class RetryEvent:
     source: Literal["sse", "entertainment"]
     attempt: int
     max_retries: int | None
-    delay: float
+    delay_seconds: float
     phase: HandshakePhase | None = None
     area_id: UUID | None = None
 
     def __str__(self) -> str:
         source = "SSE" if self.source == "sse" else "Entertainment"
         limit = "" if self.max_retries is None else f"/{self.max_retries}"
-        when = "now" if self.delay == 0 else f"in {self.delay:.1f}s"
+        when = "now" if self.delay_seconds == 0 else f"in {self.delay_seconds:.1f}s"
         phase = f" ({self.phase})" if self.phase is not None else ""
         return f"{source}: retrying {self.attempt}{limit} {when}{phase}"
 
@@ -61,12 +61,6 @@ class RetrySubscriptions:
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
-    async def _notify(self, handler: RetryHandler, event: RetryEvent) -> None:
-        try:
-            await handler(event)
-        except Exception:
-            logger.exception("Retry handler failed for %s", event)
-
     async def close(self) -> None:
         self._handlers.clear()
         pending = self._tasks.difference((asyncio.current_task(),))
@@ -74,3 +68,10 @@ class RetrySubscriptions:
             task.cancel()
         if pending:
             await asyncio.wait(pending)
+
+    async def _notify(self, handler: RetryHandler, event: RetryEvent) -> None:
+        try:
+            await handler(event)
+        except Exception:
+            # Observer failures must not interrupt the next connection attempt.
+            logger.exception("Retry handler failed for %s", event)

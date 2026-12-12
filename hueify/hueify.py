@@ -33,13 +33,13 @@ from hueify.resources import (
 )
 from hueify.retry import RetryHandler, RetrySubscriptions, StreamEvent
 from hueify.sse import (
+    DEFAULT_EVENT_QUEUE_SIZE,
     ConnectionHandler,
     EventHandler,
     EventResourceType,
     EventStream,
     ReconnectPolicy,
 )
-from hueify.sse.queue import DEFAULT_EVENT_QUEUE_SIZE
 
 
 class Hueify:
@@ -275,14 +275,14 @@ class Hueify:
     def off_connection_change(self, handler: ConnectionHandler) -> None:
         self.events.off_connection_change(handler)
 
-    async def start_stream(self, timeout: float | None = None) -> None:
+    async def start_stream(self, timeout_seconds: float | None = None) -> None:
         """Start receiving events in the background; calling twice is harmless.
 
         Pass a timeout to wait for the first connection. Authentication
         failures are raised immediately. Retryable failures keep the stream
         reconnecting in the background, even after a timeout.
         """
-        await self.events.start(timeout)
+        await self.events.start(timeout_seconds)
 
     async def stop_stream(self) -> None:
         await self.events.stop()

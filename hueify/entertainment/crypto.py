@@ -7,6 +7,8 @@ from typing import Self as _Self
 from cryptography.exceptions import InvalidTag as _InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM as _AESGCM
 
+from hueify.entertainment.records import DTLS_1_2 as _DTLS_1_2
+
 
 class RecordAuthenticationError(Exception):
     """A record could not be authenticated with the session key."""
@@ -20,7 +22,7 @@ class RecordProtection:
         self._implicit_iv = implicit_iv
 
     def protect(
-        self, content_type: int, epoch: int, sequence: int, plaintext: bytes
+        self, content_type: int, *, epoch: int, sequence: int, plaintext: bytes
     ) -> bytes:
         explicit_nonce = _explicit_nonce(epoch, sequence)
         sealed = self._cipher.encrypt(
@@ -63,14 +65,14 @@ class SessionKeys:
             _psk_premaster_secret(psk),
             _MASTER_SECRET_LABEL,
             client_random + server_random,
-            _MASTER_SECRET_LENGTH,
+            length=_MASTER_SECRET_LENGTH,
         )
         # TLS deliberately reverses the randoms between these two derivations.
         key_block = _prf(
             master_secret,
             _KEY_EXPANSION_LABEL,
             server_random + client_random,
-            _KEY_BLOCK_LENGTH,
+            length=_KEY_BLOCK_LENGTH,
         )
         keys = memoryview(key_block)
         client_key_end = _KEY_LENGTH
@@ -102,11 +104,10 @@ class SessionKeys:
             self._master_secret,
             label,
             _hashlib.sha256(transcript).digest(),
-            _VERIFY_DATA_LENGTH,
+            length=_VERIFY_DATA_LENGTH,
         )
 
 
-_DTLS_1_2 = 0xFEFD
 _KEY_LENGTH = 16
 _IMPLICIT_IV_LENGTH = 4
 _EXPLICIT_NONCE_LENGTH = 8
@@ -122,7 +123,7 @@ _SERVER_FINISHED_LABEL = b"server finished"
 _KEY_BLOCK_LENGTH = 2 * _KEY_LENGTH + 2 * _IMPLICIT_IV_LENGTH
 
 
-def _prf(secret: bytes, label: bytes, seed: bytes, length: int) -> bytes:
+def _prf(secret: bytes, label: bytes, seed: bytes, *, length: int) -> bytes:
     output = bytearray()
     salt = label + seed
     fragment = _hmac(secret, salt)

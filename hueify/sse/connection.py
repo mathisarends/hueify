@@ -70,9 +70,9 @@ class StreamConnection:
     def record_event(self) -> None:
         self._last_event_at = _now()
 
-    async def wait_connected(self, timeout: float | None = None) -> bool:
+    async def wait_connected(self, timeout_seconds: float | None = None) -> bool:
         try:
-            await asyncio.wait_for(self._is_open.wait(), timeout)
+            await asyncio.wait_for(self._is_open.wait(), timeout_seconds)
         except TimeoutError:
             return False
         return True

@@ -11,6 +11,7 @@ from hueify.models.base import (
     HueRequest,
     HueResource,
     IdentifyAction,
+    Milliseconds,
     NamedMetadata,
     NamedResource,
     ResourceReference,
@@ -154,8 +155,11 @@ class EffectsV2Update(HueRequest):
     action: EffectAction
 
 
+type PowerupPreset = Literal["safety", "powerfail", "last_on_state", "custom"]
+
+
 class PowerupState(HueModel):
-    preset: Literal["safety", "powerfail", "last_on_state", "custom"]
+    preset: PowerupPreset
     configured: bool | None = None
     on: HueModel | None = None
     dimming: HueModel | None = None
@@ -163,7 +167,7 @@ class PowerupState(HueModel):
 
 
 class PowerupEventState(HueModel):
-    preset: Literal["safety", "powerfail", "last_on_state", "custom"] | None = None
+    preset: PowerupPreset | None = None
     configured: bool | None = None
     on: HueModel | None = None
     dimming: HueModel | None = None
@@ -172,7 +176,7 @@ class PowerupEventState(HueModel):
 
 class TimedEffectsState(HueModel):
     effect: str | None = None
-    duration: int | None = Field(default=None, ge=0, le=21600000)
+    duration: Milliseconds | None = Field(default=None, ge=0, le=21600000)
     status: str | None = None
     status_values: list[str] | None = None
     effect_values: list[str] | None = None
@@ -183,7 +187,7 @@ class DynamicsState(HueModel):
     status_values: list[str] | None = None
     speed: float | None = Field(default=None, ge=0, le=1)
     speed_valid: bool | None = None
-    duration: int | None = Field(default=None, ge=0)
+    duration: Milliseconds | None = Field(default=None, ge=0)
 
 
 class AlertState(HueModel):
@@ -193,7 +197,7 @@ class AlertState(HueModel):
 
 class SignalingState(HueModel):
     signal: str | None = None
-    duration: int | None = Field(default=None, ge=0, le=65534000)
+    duration: Milliseconds | None = Field(default=None, ge=0, le=65534000)
     color: list[ColorState] | None = Field(default=None, min_length=1, max_length=2)
     colors: list[ColorState | ColorXY] | None = None
     status: str | None = None
@@ -203,7 +207,7 @@ class SignalingState(HueModel):
 
 class SignalingUpdate(HueRequest):
     signal: Literal["no_signal", "on_off", "on_off_color", "alternating"]
-    duration: int | None = Field(default=None, ge=0, le=65534000)
+    duration: Milliseconds | None = Field(default=None, ge=0, le=65534000)
     color: list[ColorState] | None = Field(default=None, min_length=1, max_length=2)
 
 
@@ -532,7 +536,7 @@ class Scene(NamedResource):
 
 class SceneRecall(HueRequest):
     action: SceneAction = SceneAction.ACTIVE
-    duration: int | None = Field(default=None, ge=0)
+    duration: Milliseconds | None = Field(default=None, ge=0)
     dimming: DimmingState | None = None
 
 

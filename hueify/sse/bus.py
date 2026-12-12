@@ -6,10 +6,10 @@ from typing import cast, overload
 from hueify.models import HueEvent, ResourceType
 from hueify.sse.callbacks import CallbackContext
 
+logger = logging.getLogger(__name__)
+
 type EventResourceType = ResourceType | str
 type EventHandler[T: HueEvent] = Callable[[T], Awaitable[None]]
-
-logger = logging.getLogger(__name__)
 
 
 class EventBus:

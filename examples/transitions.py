@@ -11,6 +11,9 @@ from hueify import Hueify
 
 # adjust to a light name that exists in your setup
 LIGHT_NAME = "Desk"
+HOLD_SECONDS = 1
+SUNRISE_SECONDS = 10
+BLUE_FADE_SECONDS = 3
 
 
 async def main() -> None:
@@ -19,24 +22,24 @@ async def main() -> None:
 
         # a slow sunrise: start deep warm and barely visible
         await hue.lights.turn_on(light.id, brightness=1, kelvin=2000)
-        await asyncio.sleep(1)
+        await asyncio.sleep(HOLD_SECONDS)
 
         # then fade to bright daylight over ten seconds
         await hue.lights.set_state(
             light.id,
             brightness=100,
             kelvin=4000,
-            transition=timedelta(seconds=10),
+            transition=timedelta(seconds=SUNRISE_SECONDS),
         )
-        await asyncio.sleep(11)
+        await asyncio.sleep(SUNRISE_SECONDS + HOLD_SECONDS)
 
         # seconds as a plain number work just as well
-        await hue.lights.set_hex(light.id, "#3355ff", transition=3)
-        await asyncio.sleep(4)
+        await hue.lights.set_hex(light.id, "#3355ff", transition=BLUE_FADE_SECONDS)
+        await asyncio.sleep(BLUE_FADE_SECONDS + HOLD_SECONDS)
 
         # a fade of 0 is the default: change immediately
         await hue.lights.set_brightness(light.id, 30)
-        await asyncio.sleep(1)
+        await asyncio.sleep(HOLD_SECONDS)
 
         await hue.lights.turn_off(light.id, transition=timedelta(seconds=5))
 

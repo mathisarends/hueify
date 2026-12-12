@@ -1,4 +1,5 @@
 import asyncio
+import random
 import ssl
 from unittest.mock import AsyncMock, patch
 
@@ -8,19 +9,17 @@ import pytest
 from hueify import (
     ConnectionStatus,
     EventStream,
+    GroupedLightNamespace,
     Hueify,
+    LightNamespace,
     ReconnectPolicy,
     RetryEvent,
-    StreamEvent,
-)
-from hueify.models import LightEvent, ResourceType
-from hueify.resources import (
-    GroupedLightNamespace,
-    LightNamespace,
     RoomNamespace,
     SceneNamespace,
+    StreamEvent,
     ZoneNamespace,
 )
+from hueify.models import LightEvent, ResourceType
 
 VALID_IP = "192.168.1.100"
 VALID_APP_KEY = "a" * 40
@@ -51,14 +50,16 @@ async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> No
                 "run_once",
                 side_effect=httpx2.ConnectError("offline"),
             ) as connect,
-            patch("hueify.sse.retry.random.uniform", return_value=0),
+            patch.object(random, "uniform", return_value=0),
         ):
             async with asyncio.timeout(1):
                 with pytest.raises(httpx2.ConnectError, match="offline"):
-                    await hue.start_stream(timeout=10)
+                    await hue.start_stream(timeout_seconds=10)
             assert connect.await_count == limit + 1
             assert seen == [
-                RetryEvent(source="sse", attempt=i, max_retries=limit, delay=0.0005)
+                RetryEvent(
+                    source="sse", attempt=i, max_retries=limit, delay_seconds=0.0005
+                )
                 for i in range(1, limit + 1)
             ]
             hue.off(StreamEvent.RETRY, record)
@@ -72,18 +73,18 @@ async def test_sse_retry_notifications_match_scheduled_retries(limit: int) -> No
 
 
 def test_retry_event_log_message():
-    assert str(RetryEvent(source="sse", attempt=1, max_retries=3, delay=4.2)) == (
-        "SSE: retrying 1/3 in 4.2s"
-    )
-    assert str(RetryEvent(source="sse", attempt=4, max_retries=None, delay=12.34)) == (
-        "SSE: retrying 4 in 12.3s"
-    )
+    assert str(
+        RetryEvent(source="sse", attempt=1, max_retries=3, delay_seconds=4.2)
+    ) == ("SSE: retrying 1/3 in 4.2s")
+    assert str(
+        RetryEvent(source="sse", attempt=4, max_retries=None, delay_seconds=12.34)
+    ) == ("SSE: retrying 4 in 12.3s")
     assert str(
         RetryEvent(
             source="entertainment",
             attempt=2,
             max_retries=3,
-            delay=0,
+            delay_seconds=0,
             phase="server_hello",
         )
     ) == ("Entertainment: retrying 2/3 now (server_hello)")
@@ -108,7 +109,7 @@ async def test_suspended_retry_handler_allows_reconnect_and_is_cancelled_on_clos
         ) as connect:
             async with asyncio.timeout(1):
                 with pytest.raises(httpx2.ConnectError):
-                    await hue.start_stream(timeout=10)
+                    await hue.start_stream(timeout_seconds=10)
                 await started.wait()
                 assert connect.await_count == 2
     assert cancelled.is_set()
@@ -134,9 +135,7 @@ async def test_rest_configuration_reaches_the_http_client_and_transport_is_close
 
     transport = RecordingTransport()
     tls = ssl.create_default_context()
-    with patch(
-        "hueify.http.client.httpx2.AsyncClient", wraps=httpx2.AsyncClient
-    ) as client:
+    with patch.object(httpx2, "AsyncClient", wraps=httpx2.AsyncClient) as client:
         async with Hueify(
             bridge_ip=VALID_IP,
             app_key=VALID_APP_KEY,
@@ -166,8 +165,7 @@ def _patched_stream(hue: Hueify) -> AsyncMock:
 
 @pytest.mark.asyncio
 async def test_exposes_lighting_and_extended_resource_namespaces() -> None:
-    hue = Hueify(bridge_ip=VALID_IP, app_key=VALID_APP_KEY)
-    try:
+    async with Hueify(bridge_ip=VALID_IP, app_key=VALID_APP_KEY) as hue:
         assert isinstance(hue.lights, LightNamespace)
         assert isinstance(hue.rooms, RoomNamespace)
         assert isinstance(hue.zones, ZoneNamespace)
@@ -176,13 +174,10 @@ async def test_exposes_lighting_and_extended_resource_namespaces() -> None:
         assert isinstance(hue.grouped_lights, GroupedLightNamespace)
         assert hue.grouped_lights.resource_type == "grouped_light"
         assert hue.geolocations.resource_type == "geolocation"
-    finally:
-        await hue.close()
 
 
 @pytest.mark.asyncio
 async def test_lights_rooms_and_zones_share_one_command_surface() -> None:
-    hue = Hueify(bridge_ip=VALID_IP, app_key=VALID_APP_KEY)
     commands = {
         "turn_on",
         "turn_off",
@@ -198,12 +193,10 @@ async def test_lights_rooms_and_zones_share_one_command_surface() -> None:
         "identify",
         "apply",
     }
-    try:
+    async with Hueify(bridge_ip=VALID_IP, app_key=VALID_APP_KEY) as hue:
         for namespace in (hue.lights, hue.rooms, hue.zones):
             missing = {name for name in commands if not hasattr(namespace, name)}
             assert not missing, f"{namespace.resource_type} is missing {missing}"
-    finally:
-        await hue.close()
 
 
 @pytest.mark.asyncio
@@ -261,7 +254,7 @@ async def test_start_stream_can_wait_for_the_first_connection() -> None:
     with _patched_stream(hue):
         async with hue:
             with pytest.raises(TimeoutError):
-                await hue.start_stream(timeout=0.05)
+                await hue.start_stream(timeout_seconds=0.05)
 
             assert hue.events.running is True
 
@@ -324,14 +317,24 @@ async def test_off_is_reexposed_on_hueify_and_stops_further_dispatches() -> None
 
 
 @pytest.mark.asyncio
-async def test_without_explicit_credentials_falls_back_to_settings(
+@pytest.mark.parametrize("explicit_ip", [None, "192.168.1.10"])
+async def test_bridge_requests_use_settings_for_missing_credentials(
     monkeypatch,
+    explicit_ip: str | None,
 ) -> None:
     monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
     monkeypatch.setenv("HUE_APP_KEY", VALID_APP_KEY)
+    requests = []
 
-    hue = Hueify()
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={"data": []})
 
-    assert hue._credentials.hue_bridge_ip == VALID_IP
-    assert hue._credentials.hue_app_key == VALID_APP_KEY
-    await hue.close()
+    async with Hueify(
+        bridge_ip=explicit_ip, transport=httpx2.MockTransport(respond)
+    ) as hue:
+        await hue.lights.list()
+
+    [request] = requests
+    assert request.url.host == (explicit_ip or VALID_IP)
+    assert request.headers["hue-application-key"] == VALID_APP_KEY

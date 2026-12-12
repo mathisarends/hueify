@@ -37,6 +37,7 @@ class EventQueue:
             try:
                 await self._bus.dispatch(event)
             except Exception:
+                # A failed dispatch must leave the worker available for later events.
                 logger.exception("Error processing queued event")
             finally:
                 self._queue.task_done()

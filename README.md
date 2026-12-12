@@ -123,7 +123,7 @@ one per lamp - hueify resolves that service for you.
 | `set_brightness(id, 65)` | Absolute brightness in percent; `0` switches off |
 | `brighten(id, by=10)` / `dim(id, by=10)` | Relative step, applied by the bridge |
 | `set_hex(id, "#ff8800")` | Color from a hex string, `#rgb` or `#rrggbb` |
-| `set_rgb(id, 0, 128, 255)` | Color from three 0-255 channels |
+| `set_rgb(id, red=0, green=128, blue=255)` | Color from three 0-255 channels |
 | `set_color_temperature(id, 2700)` | White point in kelvin |
 | `set_state(id, …)` | Send exactly the given fields and nothing else |
 | `identify(id)` | Let the lamp breathe so you can tell which one it is |
@@ -147,7 +147,7 @@ take `brightness` and `transition`, and both switch the light on:
 
 ```python
 await hue.lights.set_hex(desk.id, "#ff8800")     # or "#f80"
-await hue.lights.set_rgb(desk.id, 0, 128, 255)
+await hue.lights.set_rgb(desk.id, red=0, green=128, blue=255)
 ```
 
 `set_hex(id, "warm white")` fails rather than guessing.
@@ -437,9 +437,9 @@ For example, this logs `SSE: retrying 1/3 in 4.2s` or
 handlers on the event loop so awaiting I/O in a handler lets retries proceed.
 Calling `hue.close()` cancels outstanding retry handlers.
 
-`attempt` starts at one on the first retry. For SSE, `delay` is the scheduled
+`attempt` starts at one on the first retry. For SSE, `delay_seconds` is the scheduled
 backoff in seconds and `max_retries=None` means unlimited. Entertainment
-handshakes retry immediately after a response timeout, so `delay` is zero.
+handshakes retry immediately after a response timeout, so `delay_seconds` is zero.
 Their retry count applies to the current `phase` (`cookie`, `server_hello`,
 or `server_finished`) and `area_id` identifies the entertainment area.
 
@@ -465,23 +465,22 @@ async def on_connection(status: ConnectionStatus) -> None:
 | `hue.events.last_error` | The latest connection failure in the current run, cleared after recovery |
 
 `await hue.start_stream()` returns as soon as the stream is supervised. Use
-`await hue.start_stream(timeout=5)` to wait for the first connection. A rejected
+`await hue.start_stream(timeout_seconds=5)` to wait for the first connection. A rejected
 application key stops the stream and raises `StreamAuthenticationError`
 immediately. On timeout, the call raises the latest connection error or
 `TimeoutError` while any remaining retries continue in the background. To wait for a reconnection, use
-`await hue.events.wait_connected(timeout=5)`, which returns `False` on timeout.
+`await hue.events.wait_connected(timeout_seconds=5)`, which returns `False` on timeout.
 These waits report the open transport; they do not wait for queued handlers or
 the recovery callbacks to finish. A queued handler can therefore wait for the
 transport to reconnect. It must not wait for a recovery callback, since that
 callback runs after the queued handlers.
 
-Because the bridge stays silent while nothing changes, silence is not a health
-signal - `read_timeout` (90s by default) only bounds how long a dead socket can
-look alive. A stream that stays quiet that long is reopened at once. Connection
-handlers see it close and reopen, but it is not a retry: there is no backoff and
-no `StreamEvent.RETRY`, and it does not count towards `max_retries`. Raise
-`read_timeout` to reopen a quiet stream less often, at the price of noticing a
-dead socket later.
+`ReconnectPolicy.connect_timeout_seconds` defaults to 10 seconds. An open
+stream can stay quiet while nothing changes. After `read_timeout_seconds`
+(90 seconds by default), Hueify reopens it immediately. Connection handlers
+see it close and reopen. This skips backoff and `StreamEvent.RETRY` and leaves
+the retry budget intact. Raising `read_timeout_seconds` reduces reconnects on
+quiet streams but delays detection of dead sockets.
 
 Only a rejected application key ends the stream on its own. Every other error,
 expected or not, is retried under the same policy and kept in
@@ -609,6 +608,31 @@ async def on_area(event: EntertainmentConfigurationEvent) -> None:
 ## Examples
 
 Runnable scripts for each use case live in [examples/](examples/).
+
+## Development
+
+Install the development tools and the optional dependencies for the full test
+suite with `uv sync --locked --extra entertainment`. The tests use simulated
+bridges and local sockets. No Hue credentials or hardware are needed.
+
+```bash
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked smelt check --fail-on warning
+uv run --locked --extra entertainment pytest
+```
+
+[Smelt](smelt.yml) inherits the [house policy](https://github.com/mathisarends/smelt/tree/v0.24.0/policies)
+from the development dependencies. Hueify defines its layers, public imports
+and test layout locally. To inspect where each rule comes from, run
+`uv run --locked smelt config show --sources`.
+`uv run --locked pre-commit install` enables the staged checks locally.
+
+To install the matching agent skill and offline reference in this checkout,
+run `uv run --locked smelt skill install`. When upgrading, change the
+`smelt-cli` pin and the `house-policy` Git tag together in `pyproject.toml`,
+update the schema URL in `smelt.yml`, then run `uv lock` and
+`uv run --locked smelt skill install --force`.
 
 ## License
 

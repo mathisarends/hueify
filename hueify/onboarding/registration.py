@@ -20,7 +20,7 @@ class RegisteredApp(BaseModel):
     client_key: str | None = None
 
 
-_POLL_INTERVAL = 2
+_POLL_INTERVAL_SECONDS = 2
 _TIMEOUT_SECONDS = 60
 _LINK_BUTTON_NOT_PRESSED = 101
 
@@ -48,7 +48,7 @@ async def register_app_key(
     payload = {"devicetype": device_type, "generateclientkey": True}
 
     async with httpx2.AsyncClient(verify=False) as client:
-        for _ in range(_TIMEOUT_SECONDS // _POLL_INTERVAL):
+        for _ in range(_TIMEOUT_SECONDS // _POLL_INTERVAL_SECONDS):
             response = await client.post(f"https://{bridge_ip}/api", json=payload)
             response.raise_for_status()
             results = _REGISTRATION_RESPONSE.validate_python(response.json())
@@ -65,6 +65,6 @@ async def register_app_key(
                         )
                 raise HueifyError("The bridge returned no registration result")
 
-            await asyncio.sleep(_POLL_INTERVAL)
+            await asyncio.sleep(_POLL_INTERVAL_SECONDS)
 
     raise TimeoutError("Link button was not pressed within 60 seconds.")

@@ -1,94 +1,94 @@
-from unittest.mock import AsyncMock, patch
+import builtins
+from unittest.mock import patch
 
 import pytest
 
 from hueify.credentials import HueBridgeCredentials
-from hueify.onboarding.discovery import DiscoveredBridge
-from hueify.onboarding.registration import RegisteredApp
-from hueify.onboarding.setup import _run_setup, _select_bridge, setup
+from hueify.onboarding import (
+    DiscoveredBridge,
+    RegisteredApp,
+    discovery,
+    registration,
+    setup,
+)
 
 BRIDGE_A = DiscoveredBridge(id="a1", internalipaddress="192.168.1.10")
 BRIDGE_B = DiscoveredBridge(id="b2", internalipaddress="192.168.1.20")
 APP_KEY = "the-app-key-that-is-long-enough"
 CLIENT_KEY = "0123456789abcdef0123456789abcdef"
-REGISTERED_APP = RegisteredApp(app_key=APP_KEY, client_key=CLIENT_KEY)
 
 
-def test_select_bridge_auto_selects_the_only_bridge_without_prompting() -> None:
-    with patch("builtins.input") as user_input:
-        selected = _select_bridge([BRIDGE_A])
-
-    user_input.assert_not_called()
-    assert selected is BRIDGE_A
-
-
-def test_select_bridge_reprompts_on_invalid_choices() -> None:
-    with patch("builtins.input", side_effect=["abc", "5", "2"]) as user_input:
-        selected = _select_bridge([BRIDGE_A, BRIDGE_B])
-
-    assert selected is BRIDGE_B
-    assert user_input.call_count == 3
+@pytest.fixture
+def discover():
+    with patch.object(
+        discovery, "discover_bridges", return_value=[BRIDGE_A]
+    ) as discover:
+        yield discover
 
 
-@pytest.mark.asyncio
-async def test_run_setup_returns_the_discovered_and_registered_credentials() -> None:
-    with (
-        patch(
-            "hueify.onboarding.setup.discover_bridges",
-            new_callable=AsyncMock,
-            return_value=[BRIDGE_A],
-        ) as discover,
-        patch(
-            "hueify.onboarding.setup.register_app_key",
-            new_callable=AsyncMock,
-            return_value=REGISTERED_APP,
-        ) as register,
-        patch("builtins.input"),
-    ):
-        credentials = await _run_setup()
+@pytest.fixture
+def register():
+    app = RegisteredApp(app_key=APP_KEY, client_key=CLIENT_KEY)
+    with patch.object(registration, "register_app_key", return_value=app) as register:
+        yield register
+
+
+def test_single_bridge_only_prompts_for_the_link_button(discover, register) -> None:
+    with patch.object(builtins, "input") as user_input:
+        credentials = setup()
+
+    user_input.assert_called_once_with()
+    assert credentials.hue_bridge_ip == BRIDGE_A.internalipaddress
+
+
+def test_reprompts_on_invalid_choices(discover, register) -> None:
+    discover.return_value = [BRIDGE_A, BRIDGE_B]
+    with patch.object(
+        builtins, "input", side_effect=["abc", "5", "2", ""]
+    ) as user_input:
+        credentials = setup()
+
+    assert credentials.hue_bridge_ip == BRIDGE_B.internalipaddress
+    assert user_input.call_count == 4
+    register.assert_awaited_once_with(BRIDGE_B.internalipaddress)
+
+
+def test_setup_returns_the_discovered_and_registered_credentials(
+    discover, register
+) -> None:
+    with patch.object(builtins, "input"):
+        credentials = setup()
 
     discover.assert_awaited_once()
     register.assert_awaited_once_with(BRIDGE_A.internalipaddress)
+    assert isinstance(credentials, HueBridgeCredentials)
     assert credentials.hue_bridge_ip == BRIDGE_A.internalipaddress
     assert credentials.hue_app_key == APP_KEY
     assert credentials.hue_client_key == CLIENT_KEY
 
 
-@pytest.mark.asyncio
-async def test_run_setup_writes_nothing_and_prints_the_variables(capsys) -> None:
-    with (
-        patch(
-            "hueify.onboarding.setup.discover_bridges",
-            new_callable=AsyncMock,
-            return_value=[BRIDGE_A],
-        ),
-        patch(
-            "hueify.onboarding.setup.register_app_key",
-            new_callable=AsyncMock,
-            return_value=REGISTERED_APP,
-        ),
-        patch("builtins.input"),
-        patch("pathlib.Path.write_text") as write_text,
-    ):
-        await _run_setup()
+def test_setup_writes_nothing_and_prints_the_variables(
+    discover, register, capsys, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with patch.object(builtins, "input"):
+        setup()
 
-    write_text.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
     printed = capsys.readouterr().out
     assert f"HUE_BRIDGE_IP={BRIDGE_A.internalipaddress}" in printed
     assert f"HUE_APP_KEY={APP_KEY}" in printed
     assert f"HUE_CLIENT_KEY={CLIENT_KEY}" in printed
 
 
-def test_setup_runs_run_setup_to_completion_and_passes_the_result_through() -> None:
-    credentials = HueBridgeCredentials(
-        hue_bridge_ip=BRIDGE_A.internalipaddress, hue_app_key=APP_KEY
-    )
+def test_setup_reports_missing_streaming_credentials(
+    discover, register, capsys, without_stored_credentials
+) -> None:
+    register.return_value = RegisteredApp(app_key=APP_KEY)
+    with patch.object(builtins, "input"):
+        credentials = setup()
 
-    with patch(
-        "hueify.onboarding.setup._run_setup",
-        new_callable=AsyncMock,
-        return_value=credentials,
-    ) as run_setup:
-        assert setup() is credentials
-
-    run_setup.assert_awaited_once()
+    assert credentials.hue_client_key is None
+    printed = capsys.readouterr().out
+    assert "HUE_CLIENT_KEY=" not in printed
+    assert "streaming is unavailable" in printed

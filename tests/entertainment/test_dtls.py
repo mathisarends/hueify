@@ -1,29 +1,34 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, closing
 from unittest.mock import MagicMock
 
 import pytest
-from conftest import (
-    APP_KEY,
-    CLIENT_KEY,
-    CLOSE_NOTIFY,
-    FATAL,
-    INTERNAL_ERROR,
-    FakeBridge,
-    unpack_record_header,
-)
 
+from hueify import EntertainmentAuthenticationError, EntertainmentError
 from hueify.entertainment.dtls import (
     CIPHER_SUITE,
-    HANDSHAKE_HEADER_LENGTH,
-    RECORD_HEADER_LENGTH,
     ContentType,
     DtlsPskConnection,
     HandshakeType,
-    _Datagrams,
-    parse_handshake_messages,
+    _Datagrams,  # smelt: ignore[TST002] -- Inject reordered packets without relying on UDP delivery order.
+)
+from hueify.entertainment.records import (
+    HANDSHAKE_HEADER_LENGTH,
+    RECORD_HEADER_LENGTH,
     parse_records,
 )
-from hueify.errors import EntertainmentAuthenticationError, EntertainmentError
+
+from .bridge import (
+    APP_KEY,
+    CLIENT_KEY,
+    CLOSE_NOTIFY,
+    INTERNAL_ERROR,
+    FakeBridge,
+    handshake_message,
+    record,
+    unpack_record_header,
+)
 
 DTLS_1_2_ON_THE_WIRE = 0xFEFD
 RANDOM_LENGTH = 32
@@ -72,8 +77,8 @@ class TestHandshakeOrdering:
         packets = [hello, hello + done]
 
         def answer(_: bytes) -> None:
-            connection._datagrams.received.put_nowait(
-                record(ContentType.HANDSHAKE, 0, 0, packets.pop(0))
+            connection._datagrams.datagram_received(
+                record(ContentType.HANDSHAKE, 0, 0, packets.pop(0)), None
             )
 
         connection._transport.sendto.side_effect = answer
@@ -108,7 +113,7 @@ async def first_client_hello() -> bytes:
     )
     port = transport.get_extra_info("socket").getsockname()[1]
     connecting = asyncio.create_task(
-        DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port)
+        DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port=port)
     )
     try:
         return await asyncio.wait_for(received.get(), timeout=2)
@@ -116,89 +121,6 @@ async def first_client_hello() -> bytes:
         connecting.cancel()
         await asyncio.gather(connecting, return_exceptions=True)
         transport.close()
-
-
-def record(content_type: int, epoch: int, sequence: int, fragment: bytes) -> bytes:
-    return (
-        bytes([content_type])
-        + b"\xfe\xfd"
-        + epoch.to_bytes(2, "big")
-        + sequence.to_bytes(6, "big")
-        + len(fragment).to_bytes(2, "big")
-        + fragment
-    )
-
-
-def handshake_message(message_type: int, message_seq: int, body: bytes) -> bytes:
-    return (
-        bytes([message_type])
-        + len(body).to_bytes(3, "big")
-        + message_seq.to_bytes(2, "big")
-        + (0).to_bytes(3, "big")
-        + len(body).to_bytes(3, "big")
-        + body
-    )
-
-
-class TestParseRecords:
-    def test_reads_the_fields_of_one_record(self) -> None:
-        [parsed] = parse_records(record(ContentType.ALERT, 1, 258, b"\x02\x28"))
-
-        assert parsed.content_type == ContentType.ALERT
-        assert parsed.epoch == 1
-        assert parsed.sequence == 258
-        assert parsed.fragment == b"\x02\x28"
-
-    def test_splits_records_that_share_one_datagram(self) -> None:
-        datagram = record(ContentType.HANDSHAKE, 0, 0, b"first") + record(
-            ContentType.HANDSHAKE, 0, 1, b"second"
-        )
-
-        assert [parsed.fragment for parsed in parse_records(datagram)] == [
-            b"first",
-            b"second",
-        ]
-
-    def test_drops_a_record_that_claims_more_than_arrived(self) -> None:
-        truncated = record(ContentType.HANDSHAKE, 0, 0, b"payload")[:-3]
-
-        assert parse_records(truncated) == []
-
-    def test_ignores_trailing_bytes_that_cannot_hold_a_header(self) -> None:
-        datagram = record(ContentType.HANDSHAKE, 0, 0, b"payload") + b"\x16\x00"
-
-        assert len(parse_records(datagram)) == 1
-
-
-class TestParseHandshakeMessages:
-    def test_reads_the_messages_of_one_fragment(self) -> None:
-        fragment = handshake_message(
-            HandshakeType.SERVER_HELLO, 1, b"body"
-        ) + handshake_message(HandshakeType.SERVER_HELLO_DONE, 2, b"")
-
-        first, second = parse_handshake_messages(fragment)
-
-        assert (first.type, first.message_seq, first.body) == (
-            HandshakeType.SERVER_HELLO,
-            1,
-            b"body",
-        )
-        assert second.type == HandshakeType.SERVER_HELLO_DONE
-        assert second.raw == handshake_message(HandshakeType.SERVER_HELLO_DONE, 2, b"")
-
-    def test_refuses_a_message_split_across_records(self) -> None:
-        fragmented = bytearray(
-            handshake_message(HandshakeType.SERVER_HELLO, 1, b"body")
-        )
-        fragmented[11] = 2  # fragment_length shorter than the message
-
-        with pytest.raises(EntertainmentError, match="fragmented"):
-            parse_handshake_messages(bytes(fragmented))
-
-    def test_drops_a_message_that_claims_more_than_arrived(self) -> None:
-        truncated = handshake_message(HandshakeType.SERVER_HELLO, 1, b"body")[:-2]
-
-        assert parse_handshake_messages(truncated) == []
 
 
 class TestClientHelloOnTheWire:
@@ -242,37 +164,46 @@ class TestClientHelloOnTheWire:
         assert message[6:9] == b"\x00\x00\x00"  # fragment offset
 
 
+@asynccontextmanager
+async def connected(bridge: FakeBridge) -> AsyncIterator[DtlsPskConnection]:
+    async with bridge.listen() as port:
+        connection = await DtlsPskConnection.connect(
+            "127.0.0.1", APP_KEY, CLIENT_KEY, port=port
+        )
+        with closing(connection):
+            yield connection
+
+
+async def wait_for_alert(connection: DtlsPskConnection) -> None:
+    async with asyncio.timeout(1):
+        while not connection.closed:
+            await asyncio.sleep(0)
+
+
 class TestHandshake:
     @pytest.mark.asyncio
     async def test_retries_a_lost_server_finished(
         self, impatient_handshake: None
     ) -> None:
-        bridge, port = await FakeBridge.listening(finished_to_drop=1)
-        try:
-            async with asyncio.timeout(3):
-                connection = await DtlsPskConnection.connect(
-                    "127.0.0.1", APP_KEY, CLIENT_KEY, port
-                )
+        bridge = FakeBridge(finished_to_drop=1)
+        async with asyncio.timeout(3), connected(bridge) as connection:
             connection.send(b"confirmed")
             assert await bridge.wait_for_frames(1) == [b"confirmed"]
             assert bridge.finished_sent == 2
-            connection.close()
-        finally:
-            bridge.close()
 
     @pytest.mark.asyncio
     async def test_missing_server_finished_fails_after_bounded_retries(
         self, impatient_handshake: None
     ) -> None:
-        bridge, port = await FakeBridge.listening(finished_to_drop=100)
+        bridge = FakeBridge(finished_to_drop=100)
         retried = MagicMock()
-        try:
+        async with bridge.listen() as port:
             async with asyncio.timeout(3):
                 with pytest.raises(
                     EntertainmentError, match="Finished message after 3 attempts"
                 ):
                     await DtlsPskConnection.connect(
-                        "127.0.0.1", APP_KEY, CLIENT_KEY, port, on_retry=retried
+                        "127.0.0.1", APP_KEY, CLIENT_KEY, port=port, on_retry=retried
                     )
             assert [call.args for call in retried.call_args_list] == [
                 ("server_finished", 1, 2),
@@ -280,40 +211,26 @@ class TestHandshake:
             ]
             assert bridge.finished_sent == 3
             assert bridge.frames == []
-        finally:
-            bridge.close()
 
     @pytest.mark.asyncio
     async def test_completes_against_a_bridge_and_carries_frames(self) -> None:
-        bridge, port = await FakeBridge.listening()
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
+        bridge = FakeBridge()
+        async with connected(bridge) as connection:
             connection.send(b"the-first-frame")
             frames = await bridge.wait_for_frames(1)
-        finally:
-            bridge.close()
 
         assert bridge.client_finished_verified is True
         assert bridge.identity == APP_KEY.encode()
         assert frames == [b"the-first-frame"]
         assert connection.error is None
-        connection.close()
 
     @pytest.mark.asyncio
     async def test_sends_frames_in_order_and_unchanged(self) -> None:
-        bridge, port = await FakeBridge.listening()
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
+        bridge = FakeBridge()
+        async with connected(bridge) as connection:
             for index in range(5):
                 connection.send(f"frame-{index}".encode())
             frames = await bridge.wait_for_frames(5)
-            connection.close()
-        finally:
-            bridge.close()
 
         assert frames == [f"frame-{index}".encode() for index in range(5)]
 
@@ -321,16 +238,9 @@ class TestHandshake:
     async def test_resends_a_hello_the_bridge_never_answered(
         self, impatient_handshake: None
     ) -> None:
-        bridge, port = await FakeBridge.listening(hellos_to_drop=1)
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
-        finally:
-            bridge.close()
-
-        assert bridge.client_finished_verified is True
-        connection.close()
+        bridge = FakeBridge(hellos_to_drop=1)
+        async with connected(bridge):
+            assert bridge.client_finished_verified is True
 
     @pytest.mark.asyncio
     async def test_a_client_key_the_bridge_does_not_share_is_reported_as_such(
@@ -342,12 +252,12 @@ class TestHandshake:
         derives a session from the *other* key and cannot read the client's
         Finished - so the message has to name the pairing, not just the key.
         """
-        bridge, port = await FakeBridge.listening(client_key="ff" * 16)
-        try:
+        bridge = FakeBridge(client_key="ff" * 16)
+        async with bridge.listen() as port:
             with pytest.raises(EntertainmentAuthenticationError) as error:
-                await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port)
-        finally:
-            bridge.close()
+                await DtlsPskConnection.connect(
+                    "127.0.0.1", APP_KEY, CLIENT_KEY, port=port
+                )
 
         assert "bad record mac" in str(error.value)
         assert "HUE_CLIENT_KEY" in str(error.value)
@@ -362,36 +272,33 @@ class TestHandshake:
             asyncio.DatagramProtocol, local_addr=("127.0.0.1", 0)
         )
         port = transport.get_extra_info("socket").getsockname()[1]
-        try:
-            with pytest.raises(EntertainmentError, match="Streaming has to be started"):
-                await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port)
-        finally:
-            transport.close()
+        with (
+            closing(transport),
+            pytest.raises(EntertainmentError, match="Streaming has to be started"),
+        ):
+            await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port=port)
 
     @pytest.mark.asyncio
     async def test_a_client_key_that_is_not_hexadecimal_is_refused(self) -> None:
         with pytest.raises(EntertainmentError, match="hexadecimal"):
-            await DtlsPskConnection.connect("127.0.0.1", APP_KEY, "not-a-key", 2100)
+            await DtlsPskConnection.connect(
+                "127.0.0.1", APP_KEY, "not-a-key", port=2100
+            )
 
     @pytest.mark.asyncio
     async def test_a_port_nobody_listens_on_fails_without_retrying_forever(
         self, impatient_handshake: None
     ) -> None:
         with pytest.raises(EntertainmentError):
-            await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, 1)
+            await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port=1)
 
 
 class TestAfterTheHandshake:
     @pytest.mark.asyncio
     async def test_an_alert_from_the_bridge_ends_the_connection(self) -> None:
-        bridge, port = await FakeBridge.listening(alert_after_handshake=INTERNAL_ERROR)
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
-            await asyncio.sleep(0.05)
-        finally:
-            bridge.close()
+        bridge = FakeBridge(alert_after_handshake=INTERNAL_ERROR)
+        async with connected(bridge) as connection:
+            await wait_for_alert(connection)
 
         assert isinstance(connection.error, EntertainmentError)
         assert "internal error" in str(connection.error)
@@ -402,40 +309,27 @@ class TestAfterTheHandshake:
 
     @pytest.mark.asyncio
     async def test_a_closed_connection_refuses_to_send(self) -> None:
-        bridge, port = await FakeBridge.listening()
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
+        bridge = FakeBridge()
+        async with connected(bridge) as connection:
             connection.close()
 
             with pytest.raises(EntertainmentError, match="closed"):
                 connection.send(b"frame")
-        finally:
-            bridge.close()
 
     @pytest.mark.asyncio
     async def test_closing_twice_is_harmless(self) -> None:
-        bridge, port = await FakeBridge.listening()
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
+        bridge = FakeBridge()
+        async with connected(bridge) as connection:
             connection.close()
             connection.close()
-        finally:
-            bridge.close()
+            assert connection.closed
+            assert connection.error is None
 
     @pytest.mark.asyncio
     async def test_a_close_notify_is_not_read_as_a_rejected_key(self) -> None:
-        bridge, port = await FakeBridge.listening(alert_after_handshake=CLOSE_NOTIFY)
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
-            )
-            await asyncio.sleep(0.05)
-        finally:
-            bridge.close()
+        bridge = FakeBridge(alert_after_handshake=CLOSE_NOTIFY)
+        async with connected(bridge) as connection:
+            await wait_for_alert(connection)
 
         assert isinstance(connection.error, EntertainmentError)
         assert not isinstance(connection.error, EntertainmentAuthenticationError)
@@ -447,14 +341,13 @@ class TestFakeBridgeIsNotFoolingItself:
 
     @pytest.mark.asyncio
     async def test_it_notices_records_it_cannot_decrypt(self) -> None:
-        bridge, port = await FakeBridge.listening()
-        try:
-            connection = await DtlsPskConnection.connect(
-                "127.0.0.1", APP_KEY, CLIENT_KEY, port
+        bridge = FakeBridge()
+        async with connected(bridge) as connection:
+            # Bypass send() to deliver a record with an invalid authentication tag.
+            connection._transport.sendto(
+                record(ContentType.APPLICATION_DATA, 1, 1, bytes(32))
             )
-            await bridge.wait_for_frames(0)
-
-            assert FATAL not in bridge.alerts_received
-            connection.close()
-        finally:
-            bridge.close()
+            await wait_for_alert(connection)
+            assert isinstance(connection.error, EntertainmentAuthenticationError)
+            assert "bad record mac" in str(connection.error)
+            assert bridge.frames == []

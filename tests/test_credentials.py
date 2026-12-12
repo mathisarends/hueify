@@ -121,10 +121,19 @@ class TestHueClientKeyValidation:
 
 
 class TestCredentialSources:
-    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    @pytest.mark.parametrize(
+        "source, expected_client_key",
+        [("environment", None), ("dotenv", VALID_CLIENT_KEY)],
+    )
     @pytest.mark.parametrize("explicit_ip", [True, False])
     def test_partial_sources_are_merged_before_validation(
-        self, source, explicit_ip, without_stored_credentials, monkeypatch, tmp_path
+        self,
+        source,
+        expected_client_key,
+        explicit_ip,
+        without_stored_credentials,
+        monkeypatch,
+        tmp_path,
     ):
         name, value = (
             ("HUE_APP_KEY", VALID_APP_KEY)
@@ -144,8 +153,7 @@ class TestCredentialSources:
         )
         assert credentials.hue_bridge_ip == VALID_IP
         assert credentials.hue_app_key == VALID_APP_KEY
-        if source == "dotenv":
-            assert credentials.hue_client_key == VALID_CLIENT_KEY
+        assert credentials.hue_client_key == expected_client_key
 
     def test_explicit_values_override_invalid_stored_values(
         self, without_stored_credentials, monkeypatch
@@ -196,17 +204,6 @@ class TestCredentialSources:
 
         assert credentials.hue_bridge_ip == VALID_IP
         assert credentials.hue_app_key == VALID_APP_KEY
-
-    def test_hueify_combines_partial_explicit_credentials_with_the_environment(
-        self, monkeypatch
-    ):
-        monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
-        monkeypatch.setenv("HUE_APP_KEY", VALID_APP_KEY)
-
-        hue = Hueify(bridge_ip=OTHER_IP)
-
-        assert hue._credentials.hue_bridge_ip == OTHER_IP
-        assert hue._credentials.hue_app_key == VALID_APP_KEY
 
     def test_the_stored_client_key_survives_an_explicit_bridge_ip(self, monkeypatch):
         """Overriding one value must not silently drop streaming credentials."""

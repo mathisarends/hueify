@@ -8,8 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
-from hueify.models import AnyHueEvent, HueEvent
-from hueify.models.base import _BRIDGE_READ_CONTEXT
+from hueify.models import BRIDGE_READ_CONTEXT, AnyHueEvent, HueEvent
 from hueify.sse.bus import EventBus
 from hueify.sse.connection import StreamConnection
 from hueify.sse.queue import EventQueue
@@ -52,10 +51,10 @@ class ServerSentEventStream:
         self._verify_ssl = verify_ssl
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
         self._timeout = httpx2.Timeout(
-            connect=policy.connect_timeout,
-            read=policy.read_timeout,
-            write=policy.connect_timeout,
-            pool=policy.connect_timeout,
+            connect=policy.connect_timeout_seconds,
+            read=policy.read_timeout_seconds,
+            write=policy.connect_timeout_seconds,
+            pool=policy.connect_timeout_seconds,
         )
         self._last_event_id: str | None = None
 
@@ -112,7 +111,7 @@ class ServerSentEventStream:
             for raw_event in message.data:
                 try:
                     event = _EVENT.validate_python(
-                        raw_event, extra="allow", context=_BRIDGE_READ_CONTEXT
+                        raw_event, extra="allow", context=BRIDGE_READ_CONTEXT
                     )
                 except ValidationError as error:
                     logger.warning("Failed to parse SSE event: %s", error)
@@ -124,8 +123,9 @@ class ServerSentEventStream:
     async def _dispatch(self, event: HueEvent) -> None:
         try:
             await self._event_bus.dispatch(event)
-        except Exception as e:
-            logger.error(f"Error processing event: {e}", exc_info=True)
+        except Exception:
+            # A handler failure must not discard the rest of this SSE message.
+            logger.exception("Error processing event")
 
 
 def _raise_for_status(response: httpx2.Response) -> None:

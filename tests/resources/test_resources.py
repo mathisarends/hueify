@@ -1,8 +1,9 @@
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID
 
 import pytest
 
+from hueify import LightNamespace, SceneNamespace
 from hueify.http import HttpClient
 from hueify.models import (
     HueApiResponse,
@@ -13,7 +14,6 @@ from hueify.models import (
     ResourceType,
     SceneRecallRequest,
 )
-from hueify.resources import LightNamespace, SceneNamespace
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ async def test_light_list_has_concrete_response_type(client: AsyncMock) -> None:
 @pytest.mark.asyncio
 async def test_light_get_addresses_resource_by_id(client: AsyncMock) -> None:
     namespace = LightNamespace(client)
-    resource_id = uuid4()
+    resource_id = UUID(int=1)
     client.get.return_value = HueApiResponse[Light]()
 
     await namespace.get(resource_id)
@@ -53,7 +53,7 @@ async def test_light_update_requires_light_update_model(client: AsyncMock) -> No
     namespace = LightNamespace(client)
     update = LightUpdate(on=OnState(on=True))
     response = HueApiResponse[ResourceIdentifier](
-        data=[ResourceIdentifier(rid=uuid4(), rtype=ResourceType.LIGHT)]
+        data=[ResourceIdentifier(rid=UUID(int=1), rtype=ResourceType.LIGHT)]
     )
     client.put.return_value = response
 

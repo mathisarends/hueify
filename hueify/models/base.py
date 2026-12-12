@@ -15,18 +15,20 @@ from pydantic import (
 
 from hueify.errors import BridgeError
 
-_BRIDGE_READ_CONTEXT = {"hueify_bridge_read": True}
-_FALLBACK_TAG = "other"
+BRIDGE_READ_CONTEXT = object()
+FALLBACK_TAG = "other"
+
+# CLIP v2 fixes the JSON field names, so keep the unit in the type.
+type Milliseconds = int
 
 
-def _resource_discriminator(variants: object) -> Discriminator:
+def resource_discriminator(variants: object) -> Discriminator:
     """Use the union's declared tags for both bridge payloads and model instances."""
-    tags = frozenset(
-        metadata.tag
-        for variant in get_args(variants)
-        for metadata in get_args(variant)[1:]
-        if isinstance(metadata, Tag)
-    )
+    tags: set[str] = set()
+    for variant in get_args(variants):
+        for metadata in get_args(variant)[1:]:
+            if isinstance(metadata, Tag):
+                tags.add(metadata.tag)
 
     def select_tag(value: object) -> str:
         kind = (
@@ -34,7 +36,7 @@ def _resource_discriminator(variants: object) -> Discriminator:
             if isinstance(value, dict)
             else getattr(value, "type", None)
         )
-        return kind if isinstance(kind, str) and kind in tags else _FALLBACK_TAG
+        return kind if isinstance(kind, str) and kind in tags else FALLBACK_TAG
 
     return Discriminator(select_tag)
 
@@ -53,7 +55,7 @@ class HueRequest(HueModel):
         # Some schema fragments also appear inside snapshots and events. Bridge
         # reads need both storage and serialization of extensions, so reject
         # extras here rather than disabling their serializer with extra=forbid.
-        if isinstance(info.context, dict) and info.context.get("hueify_bridge_read"):
+        if info.context is BRIDGE_READ_CONTEXT:
             return self
         errors = list(_request_extra_errors(self))
         if errors:

@@ -7,6 +7,8 @@ from hueify import Hueify
 # adjust to names that exist in your setup
 ROOM_NAME = "Office"
 SCENE_NAME = "Focus"
+SCENE_HOLD_SECONDS = 3
+DYNAMIC_SCENE_SECONDS = 5
 
 
 async def main() -> None:
@@ -22,15 +24,15 @@ async def main() -> None:
         focus = await hue.scenes.find_by_name(SCENE_NAME)
 
         await hue.scenes.activate(focus.id)
-        await asyncio.sleep(3)
+        await asyncio.sleep(SCENE_HOLD_SECONDS)
 
         # play the same scene dimmed and fade into it over two seconds
         await hue.scenes.activate(focus.id, brightness=40, transition=2)
-        await asyncio.sleep(3)
+        await asyncio.sleep(SCENE_HOLD_SECONDS)
 
         # scenes with a palette can cycle through their colors
         await hue.scenes.activate(focus.id, dynamic=True)
-        await asyncio.sleep(5)
+        await asyncio.sleep(DYNAMIC_SCENE_SECONDS)
 
         await hue.rooms.turn_off(office.id, transition=2)
 

@@ -2,11 +2,12 @@ import hashlib
 
 import pytest
 
-from hueify.entertainment import crypto
 from hueify.entertainment.crypto import (
     RecordAuthenticationError,
     RecordProtection,
     SessionKeys,
+    _prf,  # smelt: ignore[TST002] -- Check the published TLS vector independently of the handshake.
+    _psk_premaster_secret,  # smelt: ignore[TST002] -- Verify the PSK wire encoding before derivation.
 )
 from hueify.entertainment.dtls import ContentType
 
@@ -37,24 +38,24 @@ class TestPseudorandomFunction:
             "8734"
         )
 
-        assert crypto._prf(secret, b"test label", seed, len(expected)) == expected
+        assert _prf(secret, b"test label", seed, length=len(expected)) == expected
 
     def test_stretches_to_any_length(self) -> None:
-        assert len(crypto._prf(PSK, b"label", b"seed", 100)) == 100
-        assert crypto._prf(PSK, b"label", b"seed", 100)[:32] == crypto._prf(
-            PSK, b"label", b"seed", 32
+        assert len(_prf(PSK, b"label", b"seed", length=100)) == 100
+        assert _prf(PSK, b"label", b"seed", length=100)[:32] == _prf(
+            PSK, b"label", b"seed", length=32
         )
 
     def test_label_and_seed_both_change_the_output(self) -> None:
-        assert crypto._prf(PSK, b"a", b"seed", 16) != crypto._prf(
-            PSK, b"b", b"seed", 16
+        assert _prf(PSK, b"a", b"seed", length=16) != _prf(
+            PSK, b"b", b"seed", length=16
         )
-        assert crypto._prf(PSK, b"a", b"one", 16) != crypto._prf(PSK, b"a", b"two", 16)
+        assert _prf(PSK, b"a", b"one", length=16) != _prf(PSK, b"a", b"two", length=16)
 
 
 class TestPskPremasterSecret:
     def test_pads_the_missing_key_agreement_with_zeroes(self) -> None:
-        assert crypto._psk_premaster_secret(b"\xaa\xbb") == (
+        assert _psk_premaster_secret(b"\xaa\xbb") == (
             b"\x00\x02"  # length of the other half
             b"\x00\x00"  # which a pure PSK exchange does not have
             b"\x00\x02"  # length of the key
@@ -62,17 +63,41 @@ class TestPskPremasterSecret:
         )
 
 
-class TestSessionKeys:
-    @pytest.fixture
-    def keys(self) -> SessionKeys:
-        return SessionKeys.derive(PSK, CLIENT_RANDOM, SERVER_RANDOM)
+@pytest.fixture
+def keys() -> SessionKeys:
+    return SessionKeys.derive(PSK, CLIENT_RANDOM, SERVER_RANDOM)
 
-    def test_derives_one_key_and_one_iv_per_direction(self, keys: SessionKeys) -> None:
-        assert len(keys._master_secret) == MASTER_SECRET_LENGTH
-        assert len(keys._client_write_key) == KEY_LENGTH
-        assert len(keys._server_write_key) == KEY_LENGTH
-        assert keys._client_write_key != keys._server_write_key
-        assert keys._client_write_iv != keys._server_write_iv
+
+@pytest.fixture
+def master_secret() -> bytes:
+    return _prf(
+        _psk_premaster_secret(PSK),
+        b"master secret",
+        CLIENT_RANDOM + SERVER_RANDOM,
+        length=MASTER_SECRET_LENGTH,
+    )
+
+
+@pytest.fixture
+def key_block(master_secret: bytes) -> bytes:
+    # The key block uses the randoms in the opposite order from the master secret.
+    return _prf(
+        master_secret,
+        b"key expansion",
+        SERVER_RANDOM + CLIENT_RANDOM,
+        length=2 * KEY_LENGTH + 2 * IMPLICIT_IV_LENGTH,
+    )
+
+
+class TestSessionKeys:
+    def test_derives_distinct_protection_per_direction(self, keys: SessionKeys) -> None:
+        client = keys.client_protection()
+        server = keys.server_protection()
+        assert client.protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
+        ) != server.protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
+        )
 
     def test_is_reproducible_from_the_same_handshake(self, keys: SessionKeys) -> None:
         assert SessionKeys.derive(PSK, CLIENT_RANDOM, SERVER_RANDOM) == keys
@@ -82,12 +107,18 @@ class TestSessionKeys:
     ) -> None:
         other = SessionKeys.derive(b"\x00" * 16, CLIENT_RANDOM, SERVER_RANDOM)
 
-        assert other._client_write_key != keys._client_write_key
+        assert other.client_protection().protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
+        ) != keys.client_protection().protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
+        )
 
     def test_the_randoms_are_not_interchangeable(self, keys: SessionKeys) -> None:
         swapped = SessionKeys.derive(PSK, SERVER_RANDOM, CLIENT_RANDOM)
 
-        assert swapped._master_secret != keys._master_secret
+        assert swapped.client_finished(b"transcript") != keys.client_finished(
+            b"transcript"
+        )
 
     def test_each_side_proves_the_transcript_with_its_own_label(
         self, keys: SessionKeys
@@ -98,21 +129,23 @@ class TestSessionKeys:
         assert len(client) == VERIFY_DATA_LENGTH
         assert client != server
 
-    def test_finished_proofs_use_the_tls_labels(self, keys: SessionKeys) -> None:
+    def test_finished_proofs_use_the_tls_labels(
+        self, keys: SessionKeys, master_secret: bytes
+    ) -> None:
         transcript = b"transcript"
         transcript_hash = hashlib.sha256(transcript).digest()
 
-        assert keys.client_finished(transcript) == crypto._prf(
-            keys._master_secret,
+        assert keys.client_finished(transcript) == _prf(
+            master_secret,
             b"client finished",
             transcript_hash,
-            VERIFY_DATA_LENGTH,
+            length=VERIFY_DATA_LENGTH,
         )
-        assert keys.server_finished(transcript) == crypto._prf(
-            keys._master_secret,
+        assert keys.server_finished(transcript) == _prf(
+            master_secret,
             b"server finished",
             transcript_hash,
-            VERIFY_DATA_LENGTH,
+            length=VERIFY_DATA_LENGTH,
         )
 
     def test_a_changed_transcript_changes_the_proof(self, keys: SessionKeys) -> None:
@@ -129,38 +162,26 @@ class TestTheOrderTheBridgeInsistsOn:
     RFC 5246 section 6.3 fixes, which is the one a bridge agrees with.
     """
 
-    @pytest.fixture
-    def keys(self) -> SessionKeys:
-        return SessionKeys.derive(PSK, CLIENT_RANDOM, SERVER_RANDOM)
-
-    @pytest.fixture
-    def key_block(self, keys: SessionKeys) -> bytes:
-        # Note the randoms: the master secret is seeded client first, the key
-        # block server first.
-        return crypto._prf(
-            keys._master_secret,
-            b"key expansion",
-            SERVER_RANDOM + CLIENT_RANDOM,
-            2 * KEY_LENGTH + 2 * IMPLICIT_IV_LENGTH,
-        )
-
     def test_the_master_secret_comes_from_the_psk_and_both_randoms(
-        self, keys: SessionKeys
+        self, keys: SessionKeys, master_secret: bytes
     ) -> None:
-        assert keys._master_secret == crypto._prf(
-            crypto._psk_premaster_secret(PSK),
-            b"master secret",
-            CLIENT_RANDOM + SERVER_RANDOM,
-            MASTER_SECRET_LENGTH,
+        assert keys.client_finished(b"") == _prf(
+            master_secret,
+            b"client finished",
+            hashlib.sha256(b"").digest(),
+            length=VERIFY_DATA_LENGTH,
         )
 
     def test_the_key_block_is_split_keys_first_then_ivs(
-        self, keys: SessionKeys, key_block: bytes
+        self, keys: SessionKeys, master_secret: bytes, key_block: bytes
     ) -> None:
-        assert keys._client_write_key == key_block[:KEY_LENGTH]
-        assert keys._server_write_key == key_block[KEY_LENGTH : 2 * KEY_LENGTH]
-        assert keys._client_write_iv == key_block[32:36]
-        assert keys._server_write_iv == key_block[36:40]
+        assert keys == SessionKeys(
+            _master_secret=master_secret,
+            _client_write_key=key_block[:KEY_LENGTH],
+            _server_write_key=key_block[KEY_LENGTH : 2 * KEY_LENGTH],
+            _client_write_iv=key_block[32:36],
+            _server_write_iv=key_block[36:40],
+        )
 
     def test_this_side_writes_with_the_first_half_of_the_block(
         self, keys: SessionKeys, key_block: bytes
@@ -193,19 +214,15 @@ class TestTheOrderTheBridgeInsistsOn:
 
 
 class TestRecordProtection:
-    @pytest.fixture
-    def keys(self) -> SessionKeys:
-        return SessionKeys.derive(PSK, CLIENT_RANDOM, SERVER_RANDOM)
-
     def test_the_other_side_reads_back_what_was_written(
-        self, keys: SessionKeys
+        self, keys: SessionKeys, key_block: bytes
     ) -> None:
         fragment = keys.client_protection().protect(
             ContentType.APPLICATION_DATA, epoch=1, sequence=3, plaintext=b"frame"
         )
 
         plaintext = RecordProtection(
-            keys._client_write_key, keys._client_write_iv
+            key_block[:KEY_LENGTH], key_block[32:36]
         ).unprotect(ContentType.APPLICATION_DATA, fragment)
 
         assert plaintext == b"frame"
@@ -231,14 +248,18 @@ class TestRecordProtection:
 
     def test_every_record_is_encrypted_differently(self, keys: SessionKeys) -> None:
         protection = keys.client_protection()
-        first = protection.protect(ContentType.APPLICATION_DATA, 1, 0, b"frame")
-        second = protection.protect(ContentType.APPLICATION_DATA, 1, 1, b"frame")
+        first = protection.protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
+        )
+        second = protection.protect(
+            ContentType.APPLICATION_DATA, epoch=1, sequence=1, plaintext=b"frame"
+        )
 
         assert first != second
 
     def test_the_wrong_key_cannot_read_it(self, keys: SessionKeys) -> None:
         fragment = keys.client_protection().protect(
-            ContentType.APPLICATION_DATA, 1, 0, b"frame"
+            ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
         )
 
         with pytest.raises(RecordAuthenticationError):
@@ -246,7 +267,7 @@ class TestRecordProtection:
 
     def test_the_content_type_is_authenticated_too(self, keys: SessionKeys) -> None:
         fragment = keys.client_protection().protect(
-            ContentType.HANDSHAKE, 1, 0, b"frame"
+            ContentType.HANDSHAKE, epoch=1, sequence=0, plaintext=b"frame"
         )
 
         with pytest.raises(RecordAuthenticationError):
@@ -255,7 +276,7 @@ class TestRecordProtection:
     def test_a_tampered_record_does_not_decrypt(self, keys: SessionKeys) -> None:
         fragment = bytearray(
             keys.client_protection().protect(
-                ContentType.APPLICATION_DATA, 1, 0, b"frame"
+                ContentType.APPLICATION_DATA, epoch=1, sequence=0, plaintext=b"frame"
             )
         )
         fragment[-1] ^= 0xFF
