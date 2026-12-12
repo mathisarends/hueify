@@ -7,16 +7,6 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
-### Breaking
-
-- RGB channels, kelvin and mirek require integers. See the [migration guide](docs/migration.md#from-v0110-to-v0120).
-
-### Fixed
-
-- Event iterators deliver queued changes before reporting a terminal connection error.
-- `wait_connected()` returns when the stream stops and checks immediately with a zero timeout.
-- A blank `HUE_CLIENT_KEY` in `.env` no longer blocks clients without entertainment streaming.
-
 ## 0.12.0 - 2026-12-12
 
 ### Breaking
@@ -28,6 +18,7 @@ the entries under a version and date and start a new Unreleased section.
   typed bridge responses and `hue.raw` for JSON. Models live in `hueify.clip.models`.
 - Subscribe with `watch()` or `on_change()`. Manage reconnects through
   `hue.events` and start entertainment sessions with `area.stream()`.
+- RGB channels, kelvin and mirek require integers.
 
 See [Migrating from 0.11.0 to 0.12.0](docs/migration.md#from-v0110-to-v0120) for
 renamed calls, imports and error handling.
@@ -41,6 +32,9 @@ renamed calls, imports and error handling.
 ### Fixed
 
 - Reading an empty room or zone returns its ID and name, just like `read_all()`.
+- Event iterators deliver queued changes before reporting a terminal connection error.
+- `wait_connected()` returns when the stream stops and checks immediately with a zero timeout.
+- A blank `HUE_CLIENT_KEY` in `.env` no longer blocks clients without entertainment streaming.
 - Typed writes reject mismatched request models before sending them.
 - Reconnects preserve explicitly supplied policies even when they evaluate to false.
 
