@@ -88,6 +88,27 @@ class TestNotifications:
 
 class TestWaitConnected:
     @pytest.mark.asyncio
+    async def test_disconnect_callback_cannot_wait_for_its_own_reconnect(self) -> None:
+        connection = StreamConnection()
+        seen: list[bool] = []
+
+        @connection.on_change
+        async def record(status: ConnectionStatus) -> None:
+            seen.append(await connection.wait_connected())
+
+        async with asyncio.timeout(1):
+            await connection.opened()
+            await connection.closed()
+        assert seen == [True, False]
+
+    @pytest.mark.asyncio
+    async def test_zero_timeout_reports_an_open_connection(self) -> None:
+        connection = StreamConnection()
+        await connection.opened()
+
+        assert await connection.wait_connected(timeout_seconds=0) is True
+
+    @pytest.mark.asyncio
     async def test_returns_false_when_the_connection_never_opens(self) -> None:
         connection = StreamConnection()
 

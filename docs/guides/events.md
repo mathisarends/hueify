@@ -22,7 +22,8 @@ All top-level collections and individual handles support `watch()`. An iterator
 subscribes when you start iterating. All subscribers share one connection,
 which stays open until you stop the stream or close the client.
 
-Stopping the stream ends the iteration, and a fatal stream error is raised in it.
+Stopping the stream ends the iteration. If the bridge connection fails and
+retries run out, the iterator delivers queued events before raising the error.
 To leave early, wrap the iterator in
 `async with contextlib.aclosing(desk.watch()) as changes`.
 
@@ -88,7 +89,9 @@ await hue.events.start(timeout_seconds=5)
   retries continue in the background.
 
 To wait for a later reconnect, use `await hue.events.wait_connected(timeout_seconds=5)`.
-It returns `False` on timeout.
+It returns `False` on timeout or when the stream stops before reconnecting.
+Use `timeout_seconds=0` to check immediately. Inside a disconnect callback it
+returns `False` immediately because reconnecting has to wait for the callback.
 
 | Property | Meaning |
 | --- | --- |

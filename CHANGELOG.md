@@ -7,6 +7,16 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Breaking
+
+- RGB channels, kelvin and mirek require integers. See the [migration guide](docs/migration.md#from-v0110-to-v0120).
+
+### Fixed
+
+- Event iterators deliver queued changes before reporting a terminal connection error.
+- `wait_connected()` returns when the stream stops and checks immediately with a zero timeout.
+- A blank `HUE_CLIENT_KEY` in `.env` no longer blocks clients without entertainment streaming.
+
 ## 0.12.0 - 2026-12-12
 
 ### Breaking

@@ -45,6 +45,8 @@ use `room = await hue.rooms.by_name("Office")` and look inside that room.
 [Light commands](guides/lights.md) take seconds or `timedelta` for `fade` and
 `duration`. Drop the ID on handles. Rename `by=` to `amount=` for relative changes
 and use `effect()`, `timed_effect()`, `gradient()` and `set_powerup()` on lights.
+Pass integer RGB channels from 0 to 255 and positive integers for kelvin and
+mirek. Convert fractional channels explicitly before calling Hueify.
 
 ### Bridge requests and imports
 

@@ -31,7 +31,7 @@ class StreamConnection:
         self._since = _now()
         self._last_event_at: datetime | None = None
         self._handlers: list[ConnectionHandler] = []
-        self._is_open = asyncio.Event()
+        self._open_or_finished = asyncio.Event()
         self._before_open_notify = before_open_notify
         self._callbacks = CallbackContext()
 
@@ -71,11 +71,21 @@ class StreamConnection:
         self._last_event_at = _now()
 
     async def wait_connected(self, timeout_seconds: float | None = None) -> bool:
+        if self._connected or self.in_handler:
+            # A disconnect callback must return before we can reconnect.
+            return self._connected
         try:
-            await asyncio.wait_for(self._is_open.wait(), timeout_seconds)
+            await asyncio.wait_for(self._open_or_finished.wait(), timeout_seconds)
         except TimeoutError:
             return False
-        return True
+        return self._connected
+
+    def begin(self) -> None:
+        self._open_or_finished.clear()
+
+    def finish(self) -> None:
+        """Release waiters when no further connection attempt is possible."""
+        self._open_or_finished.set()
 
     async def opened(self) -> None:
         await self._transition(connected=True)
@@ -90,13 +100,13 @@ class StreamConnection:
         self._connected = connected
         self._since = _now()
         if connected:
-            self._is_open.set()
+            self._open_or_finished.set()
             # Expose the transport first, so queued handlers waiting for a
             # connection can finish before the recovery callbacks resync state.
             if self._before_open_notify is not None:
                 await self._before_open_notify()
         else:
-            self._is_open.clear()
+            self._open_or_finished.clear()
 
         await self._notify()
 
