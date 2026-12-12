@@ -51,3 +51,20 @@ ignore = [
   "RUF001",   # en dash, etc.
   "UP046",    # derive from generic base class
 ]
+
+[tool.ty.src]
+include = [
+    "hueify",
+    "benchmarks",
+    "examples",
+    "tests/handles",
+    "tests/lights",
+    "tests/test_client.py",
+    "tests/test_groups.py",
+    "tests/test_scenes.py",
+    "tests/test_sensors.py",
+]
+
+[tool.ty.rules]
+# Every CLIP model narrows the resource type of its base to one literal.
+incompatible-mutable-override = "ignore"

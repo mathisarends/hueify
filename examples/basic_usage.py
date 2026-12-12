@@ -13,7 +13,7 @@ async def main() -> None:
             print(state.name, state.is_on, state.brightness)
 
         desk = await hue.lights.by_name("Desk")
-        await desk.on(brightness=60, color=Color.kelvin(2700), fade=1)
+        await desk.on(brightness=60, color=Color.from_kelvin(2700), fade=1)
         await asyncio.sleep(STEP_SECONDS)
         current = await desk.read()
         print(desk.name, current.brightness)

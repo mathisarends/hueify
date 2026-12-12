@@ -2,8 +2,8 @@
 
 import asyncio
 
-from hueify import Hue, LightUpdate
-from hueify.models import DimmingState, OnState
+from hueify import Hue
+from hueify.clip.models import DimmingState, LightUpdate, OnState
 
 
 async def main() -> None:

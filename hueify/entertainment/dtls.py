@@ -9,6 +9,7 @@ from collections.abc import Callable
 from enum import IntEnum
 from typing import Self
 
+from hueify.clip.events import HandshakePhase
 from hueify.entertainment.crypto import (
     RecordAuthenticationError,
     RecordProtection,
@@ -22,7 +23,6 @@ from hueify.entertainment.records import (
     parse_records,
 )
 from hueify.errors import EntertainmentAuthenticationError, EntertainmentError
-from hueify.retry import HandshakePhase
 
 logger = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@ from hueify import Color, Hue, LightControl
 
 
 async def cozy(target: LightControl) -> None:
-    await target.on(brightness=35, color=Color.kelvin(2200), fade=3)
+    await target.on(brightness=35, color=Color.from_kelvin(2200), fade=3)
 
 
 async def main() -> None:

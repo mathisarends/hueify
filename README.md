@@ -12,7 +12,7 @@ room with a single write or follow a motion sensor in real time.
 
 **1. Install Hueify**
 
-The new `Hue` API is unreleased. Run this from the checkout to try it.
+The `Hue` client shown here is unreleased. Run this from a checkout to try it.
 
 ```bash
 pip install .
@@ -51,7 +51,7 @@ from hueify import Color, Hue
 async def main() -> None:
     async with Hue() as hue:
         desk = await hue.lights.by_name("Desk")
-        await desk.on(brightness=60, color=Color.kelvin(2700), fade=2)
+        await desk.on(brightness=60, color=Color.from_kelvin(2700), fade=2)
 
 
 asyncio.run(main())
@@ -81,7 +81,7 @@ of the request. Commands raise on bridge errors. [All light commands](https://gi
 office = await hue.rooms.by_name("Office")
 await office.activate_scene("Focus")
 desk = await office.lights.by_name("Desk")
-await desk.on(color=Color.hex("#ff8800"))
+await desk.on(color=Color.from_hex("#ff8800"))
 await office.off(fade=5)
 ```
 
@@ -93,7 +93,7 @@ for a fresh snapshot.
 
 ```python
 hall = await hue.rooms.by_name("Hall")
-motion = await hue.motions.by_name("Hall sensor")
+motion = await hue.motion_sensors.by_name("Hall sensor")
 
 async for event in motion.watch():
     if event.detected is True:
@@ -111,8 +111,8 @@ response.raise_for_errors()
 payload = await hue.raw.get(f"light/{desk.id}")
 ```
 
-Every native namespace remains available through `hue.clip`. For existing
-applications, `Hueify()` still opens that client directly.
+`hue.clip` has a typed endpoint for every resource type of the bridge, also for
+those without a handle. [All endpoints](https://github.com/mathisarends/hueify/blob/main/docs/clip-v2-coverage.md).
 
 ### Stream a light show
 

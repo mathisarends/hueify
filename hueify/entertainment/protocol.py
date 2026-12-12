@@ -2,8 +2,7 @@ from collections.abc import Iterable, Mapping
 from enum import IntEnum
 from uuid import UUID
 
-from hueify.color import Color, RGBChannels, to_rgb, xy_to_rgb
-from hueify.models import ColorXY
+from hueify.color import ColorLike, RGBChannels, to_rgb
 
 HEADER_LENGTH = 16
 AREA_ID_LENGTH = 36
@@ -49,14 +48,14 @@ class Frame:
         return self._colors[channel_id]
 
     def set(
-        self, channel_id: int, color: Color, *, brightness_fraction: float = 1.0
+        self, channel_id: int, color: ColorLike, *, brightness_fraction: float = 1.0
     ) -> None:
         self._require_channel(channel_id)
         self._colors[channel_id] = to_stream_rgb(
             color, brightness_fraction=brightness_fraction
         )
 
-    def set_all(self, color: Color, *, brightness_fraction: float = 1.0) -> None:
+    def set_all(self, color: ColorLike, *, brightness_fraction: float = 1.0) -> None:
         rgb = to_stream_rgb(color, brightness_fraction=brightness_fraction)
         self._colors = dict.fromkeys(self._colors, rgb)
 
@@ -78,17 +77,13 @@ class Frame:
             )
 
 
-def to_stream_rgb(color: Color, *, brightness_fraction: float = 1.0) -> Rgb:
+def to_stream_rgb(color: ColorLike, *, brightness_fraction: float = 1.0) -> Rgb:
     if not 0.0 <= brightness_fraction <= 1.0:
         raise ValueError(
             f"Brightness must be between 0 and 1, got {brightness_fraction}"
         )
 
-    if isinstance(color, ColorXY):
-        red, green, blue = xy_to_rgb(color)
-    else:
-        red, green, blue = to_rgb(color)
-
+    red, green, blue = to_rgb(color)
     scale = brightness_fraction / _UINT8_MAX
     return (red * scale, green * scale, blue * scale)
 

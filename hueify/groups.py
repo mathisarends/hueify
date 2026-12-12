@@ -1,0 +1,193 @@
+"""Rooms and zones: their members, their scenes and the light they share."""
+
+from __future__ import annotations
+
+import builtins
+from abc import abstractmethod
+from dataclasses import dataclass
+from typing import Self
+from uuid import UUID
+
+from hueify.clip import ClipClient, Endpoint
+from hueify.clip import models as m
+from hueify.color import Color
+from hueify.duration import Duration
+from hueify.errors import UnsupportedCapabilityError
+from hueify.handles import Collection, Handle, results, single, write
+from hueify.lights import GroupLights, LightControl, shown_color
+from hueify.scenes import GroupScenes
+
+
+@dataclass(frozen=True, slots=True)
+class GroupState:
+    """What the lights of a group show together. Empty groups report ``None``."""
+
+    id: UUID
+    name: str
+    is_on: bool | None = None
+    brightness: float | None = None
+    color: Color | None = None
+
+    @classmethod
+    def from_group(cls, group: m.Group, light: m.GroupedLight | None) -> Self:
+        if light is None:
+            return cls(id=group.id, name=group.name)
+        return cls(
+            id=group.id,
+            name=group.name,
+            is_on=light.is_on,
+            brightness=light.brightness,
+            color=shown_color(light),
+        )
+
+
+class Group[G: m.Group, E: m.HueEvent](Handle[E], LightControl):
+    """A set of lights that the bridge switches with one request.
+
+    The bridge keeps the shared light in a service of its own. A handle from a
+    lookup knows it already; one from ``by_id`` asks once, before the first
+    command.
+    """
+
+    def __init__(
+        self,
+        clip: ClipClient,
+        resource_id: UUID,
+        name: str | None = None,
+        *,
+        grouped_light_id: UUID | None = None,
+    ) -> None:
+        super().__init__(clip, resource_id, name)
+        self.lights = GroupLights(clip, self._fetch)
+        self.scenes = GroupScenes(clip, resource_id)
+        self._grouped_light_id = grouped_light_id
+
+    async def read(self) -> GroupState:
+        group = await self._fetch()
+        light = await self._fetch_light(_require_grouped_light(group))
+        return GroupState.from_group(group, light)
+
+    async def activate_scene(
+        self,
+        name: str,
+        *,
+        brightness: float | None = None,
+        fade: Duration | None = None,
+        dynamic: bool = False,
+    ) -> None:
+        """Find a scene of this group by name and show it."""
+        scene = await self.scenes.by_name(name)
+        await scene.activate(brightness=brightness, fade=fade, dynamic=dynamic)
+
+    @property
+    @abstractmethod
+    def _endpoint(self) -> Endpoint[G]:
+        """The endpoint that lists the members and services of this group."""
+
+    async def _send(self, update: m.LightUpdate) -> None:
+        light_id = await self._resolve_light()
+        await write(self._clip.grouped_lights.update(light_id, update))
+
+    async def _is_on(self) -> bool:
+        light_id = await self._resolve_light()
+        light = await self._fetch_light(light_id)
+        return light.is_on is True
+
+    async def _fetch(self) -> G:
+        return await single(self._endpoint.get(self.id))
+
+    async def _fetch_light(self, light_id: UUID) -> m.GroupedLight:
+        return await single(self._clip.grouped_lights.get(light_id))
+
+    async def _resolve_light(self) -> UUID:
+        if self._grouped_light_id is None:
+            group = await self._fetch()
+            self._grouped_light_id = _require_grouped_light(group)
+        return self._grouped_light_id
+
+
+class Room(Group[m.Room, m.RoomEvent]):
+    """A place. Every device belongs to one room at most.
+
+    ``watch`` reports changes to the room itself, such as a new name. Use
+    ``room.lights.watch()`` to follow its lights.
+    """
+
+    kind = m.ResourceType.ROOM
+    event_model = m.RoomEvent
+
+    @property
+    def _endpoint(self) -> Endpoint[m.Room]:
+        return self._clip.rooms
+
+
+class Zone(Group[m.Zone, m.ZoneEvent]):
+    """Any combination of lights, across rooms.
+
+    ``watch`` reports changes to the zone itself, such as a new name. Use
+    ``zone.lights.watch()`` to follow its lights.
+    """
+
+    kind = m.ResourceType.ZONE
+    event_model = m.ZoneEvent
+
+    @property
+    def _endpoint(self) -> Endpoint[m.Zone]:
+        return self._clip.zones
+
+
+class _Groups[H: Group, G: m.Group, E: m.HueEvent](Collection[H, GroupState, E]):
+    def __init__(
+        self, clip: ClipClient, handle: type[H], endpoint: Endpoint[G]
+    ) -> None:
+        super().__init__(clip, handle)
+        self._endpoint = endpoint
+
+    async def list(self) -> builtins.list[H]:
+        groups = await results(self._endpoint.list())
+        return [
+            self._handle(
+                self._clip,
+                group.id,
+                group.name,
+                grouped_light_id=_find_grouped_light(group),
+            )
+            for group in groups
+        ]
+
+    async def read_all(self) -> builtins.list[GroupState]:
+        groups = await results(self._endpoint.list())
+        lights = await results(self._clip.grouped_lights.list())
+        by_id = {light.id: light for light in lights}
+        return [
+            GroupState.from_group(group, by_id.get(_find_grouped_light(group)))
+            for group in groups
+        ]
+
+
+class Rooms(_Groups[Room, m.Room, m.RoomEvent]):
+    """All rooms of the bridge."""
+
+    def __init__(self, clip: ClipClient) -> None:
+        super().__init__(clip, Room, clip.rooms)
+
+
+class Zones(_Groups[Zone, m.Zone, m.ZoneEvent]):
+    """All zones of the bridge."""
+
+    def __init__(self, clip: ClipClient) -> None:
+        super().__init__(clip, Zone, clip.zones)
+
+
+def _find_grouped_light(group: m.Group) -> UUID | None:
+    for service in group.services:
+        if service.rtype is m.ResourceType.GROUPED_LIGHT:
+            return service.rid
+    return None
+
+
+def _require_grouped_light(group: m.Group) -> UUID:
+    light_id = _find_grouped_light(group)
+    if light_id is None:
+        raise UnsupportedCapabilityError(f"{group.name} has no lights to control")
+    return light_id

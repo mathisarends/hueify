@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from hueify import Hueify, MissingCredentialsError
+from hueify import MissingCredentialsError
 from hueify.credentials import HueBridgeCredentials, load_credentials
 
 VALID_IP = "192.168.1.1"
@@ -250,12 +250,6 @@ class TestMissingCredentials:
 
         assert "HUE_BRIDGE_IP" in str(error.value)
         assert "HUE_APP_KEY" in str(error.value)
-
-    def test_constructing_hueify_raises_missing_credentials_error(
-        self, without_stored_credentials
-    ):
-        with pytest.raises(MissingCredentialsError):
-            Hueify()
 
     def test_explicit_credentials_need_no_environment(self, without_stored_credentials):
         credentials = load_credentials(VALID_IP, VALID_APP_KEY)

@@ -14,7 +14,7 @@ The tests use simulated bridges and local sockets. You need no Hue hardware or k
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked smelt check --fail-on warning
-uv run --locked ty check hueify/sdk tests/sdk examples
+uv run --locked ty check
 uv run --locked --extra entertainment pytest
 ```
 

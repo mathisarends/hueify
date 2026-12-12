@@ -101,7 +101,7 @@ def load_credentials(
         if value is not None
     }
     try:
-        return HueBridgeCredentials(**overrides)
+        return HueBridgeCredentials(**overrides)  # ty: ignore[invalid-argument-type]
     except ValidationError as error:
         if any(issue["type"] == "missing" for issue in error.errors()):
             raise MissingCredentialsError(_MISSING_CREDENTIALS_MESSAGE) from error
@@ -113,5 +113,5 @@ _MISSING_CREDENTIALS_MESSAGE = (
     "Call `hueify.onboarding.setup()` to discover your bridge and register "
     "an application key, then set HUE_BRIDGE_IP and HUE_APP_KEY in your "
     "environment or a .env file.\n"
-    "You can also pass bridge_ip and app_key to Hueify() directly."
+    "You can also pass bridge_ip and app_key to Hue() directly."
 )

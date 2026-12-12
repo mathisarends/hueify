@@ -10,20 +10,26 @@ async with Hue() as hue:
             print(event.brightness)
 ```
 
-Use `hue.watch()` for all resources, `hue.lights.watch()` for every light or
-`desk.watch()` for that light's ID. Each iterator subscribes on its first
-iteration. A room watch reports room metadata and membership changes. Light
-changes use the light event stream.
+| Call | Changes of |
+| --- | --- |
+| `desk.watch()` | One light |
+| `hue.lights.watch()` | All lights |
+| `office.lights.watch()` | The lights of a room or zone |
+| `office.watch()` | The room itself, such as its name or members |
+| `hue.watch()` | Everything |
 
-The iterators and callbacks share a connection until you stop the stream or
-close the client. A terminal stream error reaches each iterator after buffered
-changes. Stopping normally ends the iteration. For a deterministic early exit,
-wrap an iterator in `async with contextlib.aclosing(desk.watch()) as changes`.
+Other collections and handles work the same way. An iterator subscribes when you
+start iterating. All of them share one connection, which stays open until you
+stop the stream or close the client.
+
+Stopping the stream ends the iteration, and a fatal stream error is raised in it.
+To leave early, wrap the iterator in
+`async with contextlib.aclosing(desk.watch()) as changes`.
 
 ## Register a callback
 
 ```python
-from hueify.models import LightEvent
+from hueify import LightEvent
 
 @hue.lights.on_change
 async def on_light(event: LightEvent) -> None:
@@ -37,8 +43,8 @@ hue.lights.off_change(on_light)
 
 Register inside the running event loop. Registration schedules the connection
 immediately. Use `await hue.events.start(timeout_seconds=5)` if a write must
-wait until the connection opens. Unsubscribe on the same collection or handle
-that registered the callback.
+wait until the connection opens. A callback of one resource can be removed
+through any handle of that resource.
 
 ## What an event contains
 
@@ -111,12 +117,12 @@ async def on_connection(status: ConnectionStatus) -> None:
 ### Limit and observe retries
 
 ```python
-from hueify import Hue, ReconnectPolicy, RetryEvent, StreamEvent
+from hueify import Hue, ReconnectPolicy, RetryEvent
 
 hue = Hue(reconnect=ReconnectPolicy(max_retries=3))
 
 
-@hue.clip.on(StreamEvent.RETRY)
+@hue.events.on_retry
 async def report_retry(event: RetryEvent) -> None:
     print(event)  # SSE: retrying 1/3 in 4.2s
 ```
@@ -136,8 +142,8 @@ retries.
 They retry immediately, so their delay is zero, and they count attempts per `phase`:
 `cookie`, `server_hello` or `server_finished`.
 
-Retry events are local notifications; a `"*"` handler does not receive them. Handlers
-run in the background without delaying the retry, and `hue.close()` cancels them.
+Retry events come from Hueify and not from the bridge, so `hue.watch()` doesn't report
+them. Handlers run in the background without delaying the retry, and `hue.close()` cancels them.
 
 ### Quiet streams
 
