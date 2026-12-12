@@ -3,14 +3,15 @@ import contextlib
 import logging
 import ssl
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime
 from typing import overload
+from uuid import UUID
 
 import httpx2
 
 from hueify.credentials import HueBridgeCredentials
-from hueify.errors import StreamAuthenticationError
+from hueify.errors import EventOverflowError, StreamAuthenticationError
 from hueify.models import HueEvent
 from hueify.retry import RetryEmitter, RetryEvent
 from hueify.sse.bus import EventBus, EventHandler, EventResourceType
@@ -47,6 +48,8 @@ class EventStream:
         self._retries = 0
         self._bus = EventBus()
         self._queue = EventQueue(self._bus, queue_size)
+        self._queue_size = queue_size
+        self._closed = False
         self._connection = StreamConnection(before_open_notify=self._queue.join)
         self._stream = ServerSentEventStream(
             credentials,
@@ -116,6 +119,58 @@ class EventStream:
     def off_connection_change(self, handler: ConnectionHandler) -> None:
         self._connection.off_change(handler)
 
+    def ensure_started(self) -> None:
+        """Schedule one shared supervisor from a synchronous decorator."""
+        self._supervisor()
+
+    async def watch[T: HueEvent](
+        self,
+        resource_type: EventResourceType,
+        model: type[T],
+        resource_id: UUID | None = None,
+    ) -> AsyncGenerator[T]:
+        """Subscribe lazily. A slow iterator cannot stall other subscribers."""
+        queue = asyncio.Queue[T](self._queue_size)
+        overflow = False
+
+        async def receive(event: HueEvent) -> None:
+            nonlocal overflow
+            if not isinstance(event, model) or (
+                resource_id is not None and resource_id != event.id
+            ):
+                return
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                overflow = True
+                queue.shutdown()
+            except asyncio.QueueShutDown:
+                return
+
+        def finish(_: asyncio.Task[Exception | None]) -> None:
+            queue.shutdown()
+
+        task = self._supervisor()
+        task.add_done_callback(finish)
+        self.on(resource_type, receive)
+        try:
+            while True:
+                try:
+                    event = await queue.get()
+                except asyncio.QueueShutDown:
+                    break
+                yield event
+            if overflow:
+                raise EventOverflowError(
+                    "Watch buffer full. Read current state and resubscribe."
+                )
+            if not task.cancelled() and (error := task.result()) is not None:
+                raise error
+        finally:
+            self.off(resource_type, receive)
+            task.remove_done_callback(finish)
+            queue.shutdown(immediate=True)
+
     async def start(self, timeout_seconds: float | None = None) -> None:
         """Start listening in the background; calling twice is harmless.
 
@@ -123,10 +178,9 @@ class EventStream:
         the first connection or a terminal failure. The timeout only bounds
         the wait, so retryable failures still reconnect in the background.
         """
-        task = self._task
-        if task is None or task.done():
-            self._last_error = None
-            task = self._task = asyncio.create_task(self._supervise())
+        running = self.running
+        task = self._supervisor()
+        if not running:
             await asyncio.sleep(0)
 
         if timeout_seconds is None or self.connected:
@@ -175,6 +229,20 @@ class EventStream:
             if self._task is task:
                 self._task = None
         await self._connection.closed()
+
+    async def close(self) -> None:
+        """Permanently stop the stream when its owning client closes."""
+        self._closed = True
+        await self.stop()
+
+    def _supervisor(self) -> asyncio.Task[Exception | None]:
+        if self._closed:
+            raise RuntimeError("Cannot subscribe after the client has closed")
+        if self._task is None or self._task.done():
+            loop = asyncio.get_running_loop()
+            self._last_error = None
+            self._task = loop.create_task(self._supervise())
+        return self._task
 
     async def _supervise(self) -> Exception | None:
         dispatcher = asyncio.create_task(self._queue.run())

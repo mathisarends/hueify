@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 from difflib import SequenceMatcher
 from urllib.parse import quote
 from uuid import UUID
@@ -51,10 +52,10 @@ class ResourceNamespace[TResource: HueResource]:
         return self._find_by_name(name, response.data, fuzzy=fuzzy)
 
     def _find_by_name(
-        self, name: str, resources: list[TResource], *, fuzzy: bool
+        self, name: str, resources: builtins.list[TResource], *, fuzzy: bool
     ) -> TResource:
         wanted = _normalized(name)
-        named_resources: list[tuple[str, TResource]] = []
+        named_resources: builtins.list[tuple[str, TResource]] = []
         for resource in resources:
             resource_name = _resource_name(resource)
             if resource_name is None:
@@ -91,7 +92,7 @@ class ResourceNamespace[TResource: HueResource]:
         )
 
     def _unique_match(
-        self, name: str, matches: list[tuple[str, TResource]]
+        self, name: str, matches: builtins.list[tuple[str, TResource]]
     ) -> TResource:
         if len(matches) == 1:
             return matches[0][1]
@@ -100,7 +101,8 @@ class ResourceNamespace[TResource: HueResource]:
             for resource_name, resource in matches
         )
         raise AmbiguousResourceError(
-            f"Ambiguous {self.resource_type} name {name!r}. Candidates: {candidates}. Use an ID or narrow the group."
+            f"Ambiguous {self.resource_type} name {name!r}. Candidates: {candidates}. Use an ID or narrow the group.",
+            candidates=(resource.id for _, resource in matches),
         )
 
     async def _create(self, data: BaseModel) -> HueApiResponse[ResourceIdentifier]:
@@ -140,7 +142,7 @@ class UpdateNamespace[TResource: HueResource, TUpdate: HueModel](
     async def update(
         self, resource_id: ResourceId, data: TUpdate
     ) -> HueApiResponse[ResourceIdentifier]:
-        if not isinstance(data, self._update_model):
+        if type(data) is not self._update_model:
             raise TypeError(
                 f"{self.resource_type}.update expects {self._update_model.__name__}"
             )

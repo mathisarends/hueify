@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 if TYPE_CHECKING:
     from hueify.models import HueApiError
 
 
-class HueifyError(Exception):
+class HueError(Exception):
+    """A failure reported by the Hue SDK."""
+
+
+class HueifyError(HueError):
     """Base class for errors raised by hueify itself rather than by httpx2."""
 
 
@@ -26,12 +31,40 @@ class ResourceNotFoundError(HueifyError):
 class AmbiguousResourceError(HueifyError):
     """A name matches several resources; choose a specific ID or group."""
 
+    def __init__(self, message: str, *, candidates: Iterable[UUID] = ()) -> None:
+        self.candidates = tuple(candidates)
+        super().__init__(message)
+
+
+class AuthenticationError(HueifyError):
+    """The bridge rejected the application key."""
+
+
+class BridgeConnectionError(HueifyError):
+    """A transport failure prevented the bridge request from completing."""
+
+
+class UnsupportedCapabilityError(HueifyError):
+    """The target does not offer the requested feature."""
+
+
+class PartialFailureError(BridgeError):
+    """The bridge returned both successful results and errors."""
+
+    def __init__(self, errors: Iterable[HueApiError], data: Iterable[object]) -> None:
+        self.data = tuple(data)
+        super().__init__(errors)
+
+
+class EventOverflowError(HueifyError):
+    """A watch consumer fell behind its bounded buffer and must resynchronize."""
+
 
 class MissingCredentialsError(HueifyError):
     """No bridge IP and application key could be resolved for this client."""
 
 
-class StreamAuthenticationError(HueifyError):
+class StreamAuthenticationError(AuthenticationError):
     """The bridge rejected the application key, so reconnecting cannot help."""
 
 

@@ -1,60 +1,60 @@
 # Rooms, zones and scenes
 
-A room groups devices, a zone groups individual lights, and a scene belongs to
-either. `hue.rooms` and `hue.zones` work the same way and accept all
-[light commands](lights.md#commands).
+A room groups devices, a zone groups lights, and a scene belongs to either.
+Both group types implement the [shared commands](lights.md#commands).
 
 ## Look inside a room
 
 ```python
-office = await hue.rooms.find_by_name("Office")
-
-for light in await hue.rooms.lights(office.id):
+office = await hue.rooms.by_name("Office")
+for light in await office.lights.read_all():
     print(light.name, light.is_on)
-
-for scene in await hue.rooms.scenes(office.id):
+for scene in await office.scenes.list():
     print(scene.name)
 
-state = await hue.rooms.grouped_light(office.id)  # combined state of all its lights
+desk = await office.lights.by_name("Desk")
+await desk.on(brightness=60)
+state = await office.read()
 print(state.is_on, state.brightness)
 ```
 
+Use `hue.zones` the same way. Scoped selections check membership, so an identical
+name in another room cannot select the wrong light or scene. You can also use
+`await hue.lights.by_name("Desk", room="Office")`.
+
 ## Play a scene
 
-Scene names often repeat between rooms. Pass `group_id` to search one room or zone:
-
 ```python
-relax = await hue.scenes.find_by_name("Relax", group_id=office.id)
-
-await hue.scenes.activate(relax.id, brightness=40, transition=2)
-await hue.scenes.activate(relax.id, dynamic=True)  # cycle through the palette
+await office.activate_scene("Focus", fade=2)
+relax = await office.scenes.by_name("Relax")
+await relax.activate(brightness=40, fade=2)
+await relax.activate(dynamic=True)
 ```
 
-Use `hue.scenes.recall(id, SceneRecallRequest(...))` for the full recall payload.
+Use `hue.scenes.by_id(scene_id)` to bind a known scene. Schedule-based scenes
+live in `hue.smart_scenes` and support `activate()` and `deactivate()`.
+
+## Group requests
+
+```python
+await office.on(brightness=70)
+await office.dim(10)
+await office.off(fade=3)
+```
+
+A discovered group retains its grouped-light ID. Each of these writes addresses
+the group once. Binding a room with `by_id()` defers resolving its service to
+the first command. `read()` refreshes the group and its service. After deleting
+and recreating a room, discover it again. A group with no lighting service
+raises `UnsupportedCapabilityError` on control. `read_all()` joins two collections
+and reports missing state as `None`.
 
 ## Create, change and delete
 
-Rooms, zones and scenes offer `create`, `update` and `delete` with typed request
-models. `hue.rooms.apply(id, LightUpdate(...))` sends a custom light update to the
-whole group.
+Use `hue.clip.rooms`, `hue.clip.zones` and `hue.clip.scenes` for native create,
+update and delete requests. `hue.clip.rooms.apply(id, LightUpdate(...))` sends a
+custom light update to the group. Check each response with `raise_for_errors()`.
+See [creating a smart scene](../clip-v2-coverage.md#creating-a-smart-scene).
 
-Smart scenes, which follow a schedule, live in `hue.smart_scenes`. See
-[creating a smart scene](../clip-v2-coverage.md#creating-a-smart-scene).
-
-## Send many commands to one group
-
-Each room or zone command first looks up the group's light service. For frequent
-commands, look it up once:
-
-```python
-service_id = await hue.rooms.grouped_light_id(office.id)
-
-await hue.grouped_lights.turn_on(service_id, brightness=70)
-await hue.grouped_lights.set_hex(service_id, "#ff8800")
-```
-
-Each of these writes is now a single request. If the room is deleted and recreated,
-look the service up again.
-
-Runnable scripts: [rooms_and_zones.py](../../examples/rooms_and_zones.py) and
-[scenes.py](../../examples/scenes.py).
+Runnable examples include [rooms_and_zones.py](../../examples/rooms_and_zones.py)
+and [scenes.py](../../examples/scenes.py).

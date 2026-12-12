@@ -1,4 +1,6 @@
+import re
 import ssl
+from collections.abc import Mapping
 from typing import Any
 
 import httpx2
@@ -89,7 +91,45 @@ class HttpClient:
     async def close(self) -> None:
         await self._client.aclose()
 
+    async def request_json(
+        self, method: str, endpoint: str, data: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Send a literal JSON request below the CLIP resource root."""
+        if endpoint and not re.fullmatch(
+            r"[a-z][a-z0-9_]*(?:/[a-zA-Z0-9_-]+)*", endpoint
+        ):
+            raise ValueError("Expected a relative CLIP resource path")
+        if method != "GET" and not endpoint:
+            raise ValueError("A write needs a resource path")
+        response = await self._client.request(
+            method,
+            self._url(endpoint),
+            headers=self._headers,
+            json=dict(data) if data is not None else None,
+        )
+        response.raise_for_status()
+        return response.json()
+
     def _url(self, endpoint: str) -> str:
         if not endpoint:
             return self._base_url
         return f"{self._base_url}/{endpoint.lstrip('/')}"
+
+
+class RawClient:
+    """Unmodeled CLIP JSON, including null values and error envelopes."""
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    async def get(self, path: str = "") -> dict[str, Any]:
+        return await self._http.request_json("GET", path)
+
+    async def put(self, path: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._http.request_json("PUT", path, data)
+
+    async def post(self, path: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._http.request_json("POST", path, data)
+
+    async def delete(self, path: str) -> dict[str, Any]:
+        return await self._http.request_json("DELETE", path)

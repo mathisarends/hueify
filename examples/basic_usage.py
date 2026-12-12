@@ -1,32 +1,23 @@
+"""Discover a light, change it and read the bridge state."""
+
 import asyncio
 
-from hueify import Hueify
+from hueify import Color, Hue
 
-# adjust to a light name that exists in your setup
-LIGHT_NAME = "Desk"
 STEP_SECONDS = 2
 
 
 async def main() -> None:
-    async with Hueify() as hue:
-        for light in (await hue.lights.list()).data:
-            print(f"{light.name}: on={light.is_on}")
+    async with Hue() as hue:
+        for state in await hue.lights.read_all():
+            print(state.name, state.is_on, state.brightness)
 
-        desk = await hue.lights.find_by_name(LIGHT_NAME)
-
-        await hue.lights.turn_on(desk.id, brightness=50)
+        desk = await hue.lights.by_name("Desk")
+        await desk.on(brightness=60, color=Color.kelvin(2700), fade=1)
         await asyncio.sleep(STEP_SECONDS)
-
-        await hue.lights.set_hex(desk.id, "#ff8800")
-        await asyncio.sleep(STEP_SECONDS)
-
-        await hue.lights.set_color_temperature(desk.id, 2700, transition=2)
-        await asyncio.sleep(STEP_SECONDS)
-
-        is_on = await hue.lights.is_on(desk.id)
-        print(f"{LIGHT_NAME} is on:", is_on)
-
-        await hue.lights.turn_off(desk.id, transition=1)
+        current = await desk.read()
+        print(desk.name, current.brightness)
+        await desk.off(fade=2)
 
 
 if __name__ == "__main__":

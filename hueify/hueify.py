@@ -4,30 +4,27 @@ from types import TracebackType
 from typing import Self, cast, overload
 
 import httpx2
-from pydantic import TypeAdapter
 
 from hueify import models as m
 from hueify.credentials import load_credentials
 from hueify.entertainment import EntertainmentNamespace
-from hueify.http import HttpClient
+from hueify.http import HttpClient, RawClient
 from hueify.models import HueEvent
 from hueify.resources import (
     BehaviorInstanceNamespace,
     DeviceNamespace,
     DeviceSoftwareUpdateNamespace,
-    EnabledNamespace,
     GeofenceClientNamespace,
     GroupedLightNamespace,
+    GroupServices,
     HomekitNamespace,
     LightNamespace,
     MatterNamespace,
     MotionNamespace,
-    ResourceNamespace,
     ResourceRegistry,
     RoomNamespace,
     SceneNamespace,
     SmartSceneNamespace,
-    UpdateNamespace,
     ZigbeeDeviceDiscoveryNamespace,
     ZoneNamespace,
 )
@@ -83,135 +80,109 @@ class Hueify:
             verify_ssl=verify_ssl,
             transport=transport,
         )
-        self.lights = LightNamespace(self._http_client)
-        self.grouped_lights = GroupedLightNamespace(self._http_client)
-        self.rooms = RoomNamespace(self._http_client)
-        self.zones = ZoneNamespace(self._http_client)
-        self.scenes = SceneNamespace(self._http_client)
-        self.entertainment = EntertainmentNamespace(
-            self._http_client, self._credentials, emit_retry=self._retries.emit
+        self.raw = RawClient(self._http_client)
+        self.resources = ResourceRegistry(self._http_client)
+        registry = self.resources
+        self.lights = registry.register(LightNamespace(self._http_client))
+        self.grouped_lights = registry.register(
+            GroupedLightNamespace(self._http_client)
         )
-        self.smart_scenes = SmartSceneNamespace(self._http_client)
-        self.devices = DeviceNamespace(self._http_client)
-        self.device_power = self._read_namespace("device_power", m.DevicePower)
-        self.device_software_updates = DeviceSoftwareUpdateNamespace(self._http_client)
-        self.bridges = UpdateNamespace(
-            "bridge", m.Bridge, m.ResourceUpdate, self._http_client
+        self.scenes = registry.register(SceneNamespace(self._http_client))
+        services = GroupServices(self.lights, self.scenes, self.grouped_lights)
+        self.rooms = registry.register(
+            RoomNamespace(self._http_client, services=services)
         )
-        self.bridge_homes = self._read_namespace("bridge_home", m.BridgeHome)
-        self.service_groups = UpdateNamespace(
-            "service_group", m.ServiceGroup, m.ServiceGroupUpdate, self._http_client
+        self.zones = registry.register(
+            ZoneNamespace(self._http_client, services=services)
         )
-        self.motions = MotionNamespace(self._http_client)
-        self.camera_motions = EnabledNamespace(
-            "camera_motion", m.CameraMotion, m.EnabledUpdate, self._http_client
+        self.entertainment = registry.register(
+            EntertainmentNamespace(
+                self._http_client, self._credentials, emit_retry=self._retries.emit
+            )
         )
-        self.temperatures = EnabledNamespace(
-            "temperature", m.Temperature, m.EnabledUpdate, self._http_client
+        self.smart_scenes = registry.register(SmartSceneNamespace(self._http_client))
+        self.devices = registry.register(DeviceNamespace(self._http_client))
+        self.device_power = registry.read_only(
+            "device_power", m.HueApiResponse[m.DevicePower]
         )
-        self.light_levels = EnabledNamespace(
-            "light_level", m.LightLevel, m.EnabledUpdate, self._http_client
+        self.device_software_updates = registry.register(
+            DeviceSoftwareUpdateNamespace(self._http_client)
         )
-        self.buttons = UpdateNamespace(
-            "button", m.Button, m.ButtonUpdate, self._http_client
+        self.bridges = registry.writable("bridge", m.Bridge, m.ResourceUpdate)
+        self.bridge_homes = registry.read_only(
+            "bridge_home", m.HueApiResponse[m.BridgeHome]
         )
-        self.bell_buttons = UpdateNamespace(
-            "bell_button", m.BellButton, m.ResourceUpdate, self._http_client
+        self.service_groups = registry.writable(
+            "service_group", m.ServiceGroup, m.ServiceGroupUpdate
         )
-        self.relative_rotaries = UpdateNamespace(
-            "relative_rotary", m.RelativeRotary, m.ResourceUpdate, self._http_client
+        self.motions = registry.register(MotionNamespace(self._http_client))
+        self.camera_motions = registry.enabled("camera_motion", m.CameraMotion)
+        self.temperatures = registry.enabled("temperature", m.Temperature)
+        self.light_levels = registry.enabled("light_level", m.LightLevel)
+        self.buttons = registry.writable("button", m.Button, m.ButtonUpdate)
+        self.bell_buttons = registry.writable(
+            "bell_button", m.BellButton, m.ResourceUpdate
         )
-        self.contacts = EnabledNamespace(
-            "contact", m.Contact, m.EnabledUpdate, self._http_client
+        self.relative_rotaries = registry.writable(
+            "relative_rotary", m.RelativeRotary, m.ResourceUpdate
         )
-        self.tampers = UpdateNamespace(
-            "tamper", m.Tamper, m.ResourceUpdate, self._http_client
+        self.contacts = registry.enabled("contact", m.Contact)
+        self.tampers = registry.writable("tamper", m.Tamper, m.ResourceUpdate)
+        self.grouped_motions = registry.writable(
+            "grouped_motion", m.GroupedMotion, m.ResourceUpdate
         )
-        self.grouped_motions = UpdateNamespace(
-            "grouped_motion", m.GroupedMotion, m.ResourceUpdate, self._http_client
+        self.grouped_light_levels = registry.writable(
+            "grouped_light_level", m.GroupedLightLevel, m.ResourceUpdate
         )
-        self.grouped_light_levels = UpdateNamespace(
-            "grouped_light_level",
-            m.GroupedLightLevel,
-            m.ResourceUpdate,
-            self._http_client,
+        self.zigbee_connectivity = registry.writable(
+            "zigbee_connectivity", m.ZigbeeConnectivity, m.ZigbeeConnectivityUpdate
         )
-        self.zigbee_connectivity = UpdateNamespace(
-            "zigbee_connectivity",
-            m.ZigbeeConnectivity,
-            m.ZigbeeConnectivityUpdate,
-            self._http_client,
+        self.zgp_connectivity = registry.writable(
+            "zgp_connectivity", m.ZgpConnectivity, m.ResourceUpdate
         )
-        self.zgp_connectivity = UpdateNamespace(
-            "zgp_connectivity", m.ZgpConnectivity, m.ResourceUpdate, self._http_client
+        self.wifi_connectivity = registry.writable(
+            "wifi_connectivity", m.WifiConnectivity, m.ResourceUpdate
         )
-        self.wifi_connectivity = UpdateNamespace(
-            "wifi_connectivity", m.WifiConnectivity, m.ResourceUpdate, self._http_client
+        self.zigbee_device_discovery = registry.register(
+            ZigbeeDeviceDiscoveryNamespace(self._http_client)
         )
-        self.zigbee_device_discovery = ZigbeeDeviceDiscoveryNamespace(self._http_client)
-        self.entertainment_services = UpdateNamespace(
-            "entertainment", m.Entertainment, m.ResourceUpdate, self._http_client
+        self.entertainment_services = registry.writable(
+            "entertainment", m.Entertainment, m.ResourceUpdate
         )
-        self.speakers = UpdateNamespace(
-            "speaker", m.Speaker, m.ResourceUpdate, self._http_client
+        self.speakers = registry.writable("speaker", m.Speaker, m.ResourceUpdate)
+        self.behavior_scripts = registry.writable(
+            "behavior_script", m.BehaviorScript, m.ResourceUpdate
         )
-        self.behavior_scripts = UpdateNamespace(
-            "behavior_script", m.BehaviorScript, m.ResourceUpdate, self._http_client
+        self.behavior_instances = registry.register(
+            BehaviorInstanceNamespace(self._http_client)
         )
-        self.behavior_instances = BehaviorInstanceNamespace(self._http_client)
-        self.geofence_clients = GeofenceClientNamespace(self._http_client)
-        self.geolocations = UpdateNamespace(
-            "geolocation", m.Geolocation, m.ResourceUpdate, self._http_client
+        self.geofence_clients = registry.register(
+            GeofenceClientNamespace(self._http_client)
         )
-        self.homekit = HomekitNamespace(self._http_client)
-        self.matter = MatterNamespace(self._http_client)
-        self.matter_fabrics = UpdateNamespace(
-            "matter_fabric", m.MatterFabric, m.ResourceUpdate, self._http_client
+        self.geolocations = registry.writable(
+            "geolocation", m.Geolocation, m.ResourceUpdate
         )
-        self.convenience_area_motions = EnabledNamespace(
-            "convenience_area_motion",
-            m.ConvenienceAreaMotion,
-            m.EnabledUpdate,
-            self._http_client,
+        self.homekit = registry.register(HomekitNamespace(self._http_client))
+        self.matter = registry.register(MatterNamespace(self._http_client))
+        self.matter_fabrics = registry.writable(
+            "matter_fabric", m.MatterFabric, m.ResourceUpdate
         )
-        self.security_area_motions = EnabledNamespace(
-            "security_area_motion",
-            m.SecurityAreaMotion,
-            m.EnabledUpdate,
-            self._http_client,
+        self.convenience_area_motions = registry.enabled(
+            "convenience_area_motion", m.ConvenienceAreaMotion
         )
-        self.motion_area_candidates = UpdateNamespace(
-            "motion_area_candidate",
-            m.MotionAreaCandidate,
-            m.ResourceUpdate,
-            self._http_client,
+        self.security_area_motions = registry.enabled(
+            "security_area_motion", m.SecurityAreaMotion
         )
-        self.motion_area_configurations = EnabledNamespace(
-            "motion_area_configuration",
-            m.MotionAreaConfiguration,
-            m.EnabledUpdate,
-            self._http_client,
+        self.motion_area_candidates = registry.writable(
+            "motion_area_candidate", m.MotionAreaCandidate, m.ResourceUpdate
         )
-        self.switch_input_configurations = UpdateNamespace(
+        self.motion_area_configurations = registry.enabled(
+            "motion_area_configuration", m.MotionAreaConfiguration
+        )
+        self.switch_input_configurations = registry.writable(
             "switch_input_configuration",
             m.SwitchInputConfiguration,
             m.SwitchInputConfigurationUpdate,
-            self._http_client,
-        )
-        self.resources = ResourceRegistry(
-            self._http_client,
-            (
-                value
-                for value in vars(self).values()
-                if isinstance(value, ResourceNamespace)
-            ),
-        )
-
-    def _read_namespace[T: m.HueResource](
-        self, kind: str, model: type[T]
-    ) -> ResourceNamespace[T]:
-        return ResourceNamespace(
-            kind, TypeAdapter(m.HueApiResponse[model]), self._http_client
         )
 
     async def __aenter__(self) -> Self:
@@ -296,6 +267,10 @@ class Hueify:
         await self.close()
 
     async def close(self) -> None:
-        await self.events.stop()
-        await self._retries.close()
-        await self._http_client.close()
+        try:
+            await self.events.close()
+        finally:
+            try:
+                await self._retries.close()
+            finally:
+                await self._http_client.close()

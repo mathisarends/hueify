@@ -47,6 +47,57 @@ def write_response(kind: str) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "request_model"),
+    [
+        (
+            "temperature",
+            m.MotionUpdate(sensitivity=m.MotionSensitivityUpdate(sensitivity=1)),
+        ),
+        ("contact", m.BehaviorInstanceUpdate(configuration={"enabled": True})),
+        (
+            "smart_scene",
+            m.SmartSceneCreate(
+                metadata=m.MetadataUpdate(name="Focus"),
+                group=m.ResourceReference(rid=OWNER_ID, rtype=m.ResourceType.ROOM),
+                week_timeslots=[],
+            ),
+        ),
+    ],
+)
+async def test_typed_endpoint_rejects_other_request_models(
+    bridge, kind, request_model
+) -> None:
+    hue, requests, _ = bridge
+    with pytest.raises(TypeError, match="update expects"):
+        await hue.resources[kind].update(RESOURCE_ID, request_model)
+    assert requests == []
+
+
+@pytest.mark.asyncio
+async def test_light_and_group_controls_accept_resource_id_keyword(bridge) -> None:
+    hue, requests, responses = bridge
+    room = resource_payload("room")
+    room["services"] = [{"rid": str(OWNER_ID), "rtype": "grouped_light"}]
+    responses.extend(
+        [
+            write_response("light"),
+            {"data": [room]},
+            {
+                "data": [
+                    {"id": str(OWNER_ID), "type": "grouped_light", "on": {"on": False}}
+                ]
+            },
+            write_response("grouped_light"),
+        ]
+    )
+    await hue.lights.update(resource_id=RESOURCE_ID, data=m.LightUpdate())
+    await hue.rooms.toggle(resource_id=RESOURCE_ID)
+    assert [r.method for r in requests] == ["PUT", "GET", "GET", "PUT"]
+    assert json.loads(requests[-1].content) == {"on": {"on": True}}
+
+
+@pytest.mark.asyncio
 async def test_all_specification_resource_types_have_namespaces(bridge) -> None:
     hue, _, _ = bridge
     assert set(KINDS) <= set(hue.resources.types)
@@ -106,6 +157,7 @@ async def test_native_updates_use_item_paths_and_keep_bridge_errors(
         {"data": [], "errors": [{"description": "feature unavailable on this device"}]}
     )
     namespace = hue.resources[kind]
+    # Keep expected request types independent of the namespace registration.
     request_model = {
         "light": m.LightUpdate,
         "grouped_light": m.LightUpdate,
@@ -113,7 +165,26 @@ async def test_native_updates_use_item_paths_and_keep_bridge_errors(
         "zone": m.GroupUpdate,
         "scene": m.SceneUpdate,
         "entertainment_configuration": m.EntertainmentConfigurationUpdate,
-    }.get(kind, getattr(namespace, "_update_model", m.HueModel))
+        "smart_scene": m.SmartSceneUpdate,
+        "device": m.DeviceUpdate,
+        "device_software_update": m.DeviceSoftwareUpdateUpdate,
+        "service_group": m.ServiceGroupUpdate,
+        "motion": m.MotionUpdate,
+        "camera_motion": m.EnabledUpdate,
+        "temperature": m.EnabledUpdate,
+        "light_level": m.EnabledUpdate,
+        "contact": m.EnabledUpdate,
+        "convenience_area_motion": m.EnabledUpdate,
+        "security_area_motion": m.EnabledUpdate,
+        "motion_area_configuration": m.EnabledUpdate,
+        "button": m.ButtonUpdate,
+        "zigbee_connectivity": m.ZigbeeConnectivityUpdate,
+        "zigbee_device_discovery": m.ZigbeeDeviceDiscoveryUpdate,
+        "behavior_instance": m.BehaviorInstanceUpdate,
+        "geofence_client": m.GeofenceClientUpdate,
+        "homekit": m.HomekitUpdate,
+        "matter": m.MatterUpdate,
+    }.get(kind, m.ResourceUpdate)
 
     result = await namespace.update(RESOURCE_ID, request_model())
 

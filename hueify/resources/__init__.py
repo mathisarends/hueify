@@ -1,7 +1,12 @@
 from hueify.resources.base import ResourceId, ResourceNamespace, UpdateNamespace
 from hueify.resources.controls import LightCommands, Transition
 from hueify.resources.grouped_lights import GroupedLightNamespace
-from hueify.resources.groups import GroupNamespace, RoomNamespace, ZoneNamespace
+from hueify.resources.groups import (
+    GroupNamespace,
+    GroupServices,
+    RoomNamespace,
+    ZoneNamespace,
+)
 from hueify.resources.lights import LightNamespace
 from hueify.resources.registry import RawNamespace, ResourceRegistry
 from hueify.resources.scenes import SceneNamespace
@@ -25,6 +30,7 @@ __all__ = [
     "EnabledNamespace",
     "GeofenceClientNamespace",
     "GroupNamespace",
+    "GroupServices",
     "GroupedLightNamespace",
     "HomekitNamespace",
     "LightCommands",

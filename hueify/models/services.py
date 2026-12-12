@@ -120,8 +120,12 @@ class ServiceGroupUpdate(HueRequest):
     services: list[ResourceReference] | None = None
 
 
-class EnabledUpdate(HueRequest):
+class EnabledRequest(HueRequest):
     enabled: bool | None = None
+
+
+class EnabledUpdate(EnabledRequest):
+    """Request for services whose only writable setting is enabled."""
 
 
 class MotionReport(HueModel):
@@ -166,7 +170,7 @@ class Motion(OwnedResource, MotionStateMixin):
     sensitivity: MotionSensitivity | None = None
 
 
-class MotionUpdate(EnabledUpdate):
+class MotionUpdate(EnabledRequest):
     sensitivity: MotionSensitivityUpdate | None = None
 
 
@@ -453,7 +457,7 @@ class BehaviorInstance(HueResource, NamedServiceMixin):
     metadata: MetadataUpdate | None = None
 
 
-class BehaviorInstanceUpdate(EnabledUpdate):
+class BehaviorInstanceUpdate(EnabledRequest):
     configuration: dict[str, Any] | None = None
     metadata: MetadataUpdate | None = None
 
@@ -614,10 +618,12 @@ class SmartSceneUpdate(HueRequest):
     recall: SmartSceneRecall | None = None
 
 
-class SmartSceneCreate(SmartSceneUpdate):
+class SmartSceneCreate(HueRequest):
     metadata: MetadataUpdate
     group: ResourceReference
     week_timeslots: list[SmartSceneDay]
+    transition_duration: Milliseconds | None = Field(default=None, ge=0)
+    recall: SmartSceneRecall | None = None
 
     @model_validator(mode="after")
     def validate_creation(self) -> Self:

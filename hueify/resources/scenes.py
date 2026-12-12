@@ -36,11 +36,6 @@ class SceneNamespace(UpdateNamespace[Scene, SceneUpdate]):
             raise TypeError("scene.create expects SceneCreate")
         return await self._create(data)
 
-    async def update(
-        self, scene_id: ResourceId, data: SceneUpdate
-    ) -> HueApiResponse[ResourceIdentifier]:
-        return await super().update(scene_id, data)
-
     async def delete(self, scene_id: ResourceId) -> HueApiResponse[ResourceIdentifier]:
         return await self._delete(scene_id)
 

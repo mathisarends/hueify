@@ -12,7 +12,7 @@ import colorsys
 import contextlib
 import math
 
-from hueify import Frame, Hueify, Tick
+from hueify import Frame, Hue, Tick
 
 AREA_NAME = "Musikbereich"  # an entertainment area from your Hue app
 COLOR_HOLD_SECONDS = 1
@@ -42,13 +42,14 @@ class Wave:
 
 
 async def main() -> None:
-    async with Hueify() as hue:
-        area = await hue.entertainment.find_by_name(AREA_NAME)
-        if area.is_streaming:
+    async with Hue() as hue:
+        area = await hue.entertainment.by_name(AREA_NAME)
+        state = await area.read()
+        if state.is_streaming:
             print(f"{AREA_NAME} is already being streamed to by another application.")
             return
 
-        async with hue.entertainment.stream(area) as stream:
+        async with area.stream() as stream:
             print(f"Streaming to {AREA_NAME}, {len(stream.channels)} channels.")
 
             # Push: set colors whenever you have them, the stream keeps sending

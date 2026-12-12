@@ -13,10 +13,11 @@ or video. An entertainment area takes another path: Hueify sends colors over enc
 Finding and inspecting areas works without the extra:
 
 ```python
-area = await hue.entertainment.find_by_name("TV")
+area = await hue.entertainment.by_name("TV")
+state = await area.read()
 
-[(channel.channel_id, channel.position.x) for channel in area.channels]
-await hue.entertainment.is_streaming(area.id)
+[(channel.channel_id, channel.position.x) for channel in state.channels]
+print(state.is_streaming)
 ```
 
 ## Send colors
@@ -24,7 +25,7 @@ await hue.entertainment.is_streaming(area.id)
 Opening a stream takes over the area, and leaving the block gives it back:
 
 ```python
-async with hue.entertainment.stream(area) as stream:
+async with area.stream() as stream:
     stream.set_all("#ff8800")
     await asyncio.sleep(2)
     stream.set(channel_id=0, color="blue", brightness_fraction=0.4)
@@ -54,7 +55,7 @@ class Pulse:
         frame.set_all("#ffffff", brightness_fraction=abs(math.sin(tick.elapsed)))
 
 
-async with hue.entertainment.stream(area) as stream:
+async with area.stream() as stream:
     await stream.run(Pulse())
 ```
 
@@ -68,7 +69,7 @@ async with hue.entertainment.stream(area) as stream:
 A source manages its own lifetime:
 
 ```python
-async with SpotifySource(...) as source, hue.entertainment.stream(area) as stream:
+async with SpotifySource(...) as source, area.stream() as stream:
     await stream.run(source)
 ```
 
@@ -91,10 +92,10 @@ When another app takes over the area, the UDP connection doesn't show it. Subscr
 [events](events.md) to notice:
 
 ```python
-from hueify.models import EntertainmentConfigurationEvent, ResourceType
+from hueify.models import EntertainmentConfigurationEvent
 
 
-@hue.on(ResourceType.ENTERTAINMENT_CONFIGURATION)
+@area.on_change
 async def on_area(event: EntertainmentConfigurationEvent) -> None:
     if event.is_streaming is False:  # None means the event says nothing about it
         print("The bridge stopped listening to us.")
@@ -103,7 +104,7 @@ async def on_area(event: EntertainmentConfigurationEvent) -> None:
 ## Close and reopen
 
 Closing asks the bridge to release the area. If that fails, `close()` or leaving the block
-raises the error. Keep the `Hueify` client open and retry with `await stream.close()`; once
+raises the error. Keep the `Hue` client open and retry with `await stream.close()`. Once
 the area is released, further calls do nothing.
 
 After a failure, `await stream.open()` releases the old session and starts a new one with

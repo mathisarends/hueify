@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from uuid import UUID
 
 from hueify.errors import ResourceNotFoundError
@@ -23,6 +24,13 @@ from hueify.resources.lights import LightNamespace
 from hueify.resources.scenes import SceneNamespace
 
 
+@dataclass(slots=True)
+class GroupServices:
+    lights: LightNamespace
+    scenes: SceneNamespace
+    grouped_lights: GroupedLightNamespace
+
+
 class GroupNamespace[TGroup: Group](
     LightCommands, UpdateNamespace[TGroup, GroupUpdate]
 ):
@@ -37,21 +45,24 @@ class GroupNamespace[TGroup: Group](
         resource_type: str,
         resource_model: type[TGroup],
         http_client: HttpClient,
+        *,
+        services: GroupServices | None = None,
     ) -> None:
         super().__init__(resource_type, resource_model, GroupUpdate, http_client)
-        self._lights = LightNamespace(http_client)
-        self._scenes = SceneNamespace(http_client)
-        self._grouped_lights = GroupedLightNamespace(http_client)
+        if services is None:
+            services = GroupServices(
+                LightNamespace(http_client),
+                SceneNamespace(http_client),
+                GroupedLightNamespace(http_client),
+            )
+        self._lights = services.lights
+        self._scenes = services.scenes
+        self._grouped_lights = services.grouped_lights
 
     async def create(self, data: GroupCreate) -> HueApiResponse[ResourceIdentifier]:
         if not isinstance(data, GroupCreate):
             raise TypeError(f"{self.resource_type}.create expects GroupCreate")
         return await self._create(data)
-
-    async def update(
-        self, group_id: ResourceId, data: GroupUpdate
-    ) -> HueApiResponse[ResourceIdentifier]:
-        return await super().update(group_id, data)
 
     async def delete(self, group_id: ResourceId) -> HueApiResponse[ResourceIdentifier]:
         return await self._delete(group_id)
@@ -87,31 +98,35 @@ class GroupNamespace[TGroup: Group](
         return await self._grouped_lights.get_one(grouped_light_id)
 
     async def apply(
-        self, group_id: ResourceId, update: LightUpdate
+        self, resource_id: ResourceId, update: LightUpdate
     ) -> HueApiResponse[ResourceIdentifier]:
         if not isinstance(update, LightUpdate):
             raise TypeError(f"{self.resource_type}.apply expects LightUpdate")
-        grouped_light_id = await self.grouped_light_id(group_id)
+        grouped_light_id = await self.grouped_light_id(resource_id)
         return await self._grouped_lights.apply(grouped_light_id, update)
 
-    async def is_on(self, group_id: ResourceId) -> bool:
-        on_state = (await self.grouped_light(group_id)).on
+    async def is_on(self, resource_id: ResourceId) -> bool:
+        on_state = (await self.grouped_light(resource_id)).on
         return on_state is not None and on_state.on
 
     async def toggle(
-        self, group_id: ResourceId, *, transition: Transition | None = None
+        self, resource_id: ResourceId, *, transition: Transition | None = None
     ) -> HueApiResponse[ResourceIdentifier]:
-        grouped_light_id = await self.grouped_light_id(group_id)
+        grouped_light_id = await self.grouped_light_id(resource_id)
         return await self._grouped_lights.toggle(
             grouped_light_id, transition=transition
         )
 
 
 class RoomNamespace(GroupNamespace[Room]):
-    def __init__(self, http_client: HttpClient) -> None:
-        super().__init__("room", Room, http_client)
+    def __init__(
+        self, http_client: HttpClient, *, services: GroupServices | None = None
+    ) -> None:
+        super().__init__("room", Room, http_client, services=services)
 
 
 class ZoneNamespace(GroupNamespace[Zone]):
-    def __init__(self, http_client: HttpClient) -> None:
-        super().__init__("zone", Zone, http_client)
+    def __init__(
+        self, http_client: HttpClient, *, services: GroupServices | None = None
+    ) -> None:
+        super().__init__("zone", Zone, http_client, services=services)

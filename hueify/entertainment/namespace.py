@@ -34,11 +34,6 @@ class EntertainmentNamespace(
         self._credentials = credentials
         self._emit_retry = emit_retry
 
-    async def update(
-        self, area_id: ResourceId, data: EntertainmentConfigurationUpdate
-    ) -> HueApiResponse[ResourceIdentifier]:
-        return await super().update(area_id, data)
-
     async def start(self, area_id: ResourceId) -> HueApiResponse[ResourceIdentifier]:
         return await self.update(
             area_id, EntertainmentConfigurationUpdate(action=StreamAction.START)

@@ -1,29 +1,25 @@
-"""Read sensors and device batteries, then listen to typed motion events."""
+"""Read devices and sensors, then follow motion events."""
 
 import asyncio
 
-from hueify import Hueify, MotionEvent, ResourceType
+from hueify import Hue
 
 
 async def main() -> None:
-    async with Hueify() as hue:
-        for device in (await hue.devices.list()).data:
-            print("device:", device.id, device.name)
-        for power in (await hue.device_power.list()).data:
-            if power.power_state:
-                print("battery:", power.owner, power.power_state.battery_level)
-        for temperature in (await hue.temperatures.list()).data:
-            print("temperature:", temperature.id, temperature.celsius)
-        for level in (await hue.light_levels.list()).data:
-            print("light level:", level.id, level.lux)
-
-        @hue.on(ResourceType.MOTION)
-        async def on_motion(event: MotionEvent) -> None:
-            print("motion:", event.id, event.detected)
-
-        await hue.start_stream(timeout_seconds=5)
-        stop = asyncio.Event()
-        await stop.wait()
+    async with Hue() as hue:
+        for device in await hue.devices.list():
+            print(device.name, device.id)
+        batteries = await hue.clip.device_power.list()
+        batteries.raise_for_errors()
+        for battery in batteries.data:
+            print(battery.owner, battery.power_state)
+        for sensor in await hue.temperatures.read_all():
+            print(sensor.celsius)
+        for level in await hue.light_levels.read_all():
+            print(level.lux)
+        async for change in hue.motions.watch():
+            if change.detected is not None:
+                print(change.id, change.detected)
 
 
 if __name__ == "__main__":
