@@ -66,6 +66,36 @@ async def test_reading_a_room_combines_the_group_with_its_light(
 
 
 @pytest.mark.asyncio
+async def test_read_refreshes_the_light_service_used_by_commands(
+    hue: Hue, wire, office
+) -> None:
+    wire.send(office)
+    room = await hue.rooms.by_name("Office")
+    new_id = str(UUID(int=8))
+    wire.send({**office, "services": [{"rid": new_id, "rtype": "grouped_light"}]})
+    wire.send({"id": new_id, "type": "grouped_light", "on": {"on": True}})
+    await room.read()
+    wire.send()
+    await room.off()
+
+    assert wire.paths[-2:] == [f"grouped_light/{new_id}"] * 2
+    assert wire.methods[-2:] == ["GET", "PUT"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["room", "zone"])
+async def test_reading_an_empty_group_returns_its_id_and_name(
+    hue: Hue, wire, office, kind: str
+) -> None:
+    groups = hue.rooms if kind == "room" else hue.zones
+    group = groups.by_id(office["id"])
+    wire.send({**office, "type": kind, "children": [], "services": []})
+
+    assert await group.read() == GroupState(id=group.id, name="Office")
+    assert wire.paths == [f"{kind}/{group.id}"]
+
+
+@pytest.mark.asyncio
 async def test_reading_all_rooms_costs_two_requests(hue: Hue, wire, office) -> None:
     empty = {
         **office,

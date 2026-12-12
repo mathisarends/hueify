@@ -53,6 +53,7 @@ replacement for every removed call.
 
 ### Fixed
 
+- Reading an empty room or zone returns its ID and name, just like `read_all()`.
 - Typed writes reject payloads for a different endpoint before sending a
   request.
 - Reconnecting keeps an explicitly supplied policy even if it evaluates to

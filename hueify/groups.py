@@ -64,7 +64,9 @@ class Group[G: m.Group, E: m.HueEvent](Handle[E], LightControl):
 
     async def read(self) -> GroupState:
         group = await self._fetch()
-        light = await self._fetch_light(_require_grouped_light(group))
+        light_id = _find_grouped_light(group)
+        self._grouped_light_id = light_id
+        light = await self._fetch_light(light_id) if light_id is not None else None
         return GroupState.from_group(group, light)
 
     async def activate_scene(

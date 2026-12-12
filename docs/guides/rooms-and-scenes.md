@@ -44,15 +44,17 @@ have `activate()` and `deactivate()`.
 
 ## Follow a room
 
-`office.lights.watch()` yields the changes of its lights. `office.watch()` is about the room
-itself, such as a new name or another device. See [events](events.md).
+`office.lights.watch()` follows the lights present when iteration starts. If the
+membership changes, start a new iterator. `office.watch()` reports changes to the
+room itself, including membership and name changes. See [events](events.md).
 
 ## Good to know
 
 - `hue.rooms.by_id(room_id)` needs one extra request before the first command, to find the
   light service of the room. A room from `by_name()` or `list()` knows it already.
-- A room without lights raises `UnsupportedCapabilityError` on a command. `read_all()` reports
-  its state as `None`.
+- For an empty room or zone, `read()` and `read_all()` return a `GroupState` with
+  the ID and name. Its light fields are `None`. Light commands raise
+  `UnsupportedCapabilityError`.
 - If you delete a room in the Hue app and create it again, look it up again.
 
 Create, change and delete rooms, zones and scenes with the
