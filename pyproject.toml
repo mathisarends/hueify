@@ -23,6 +23,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "smelt-cli==0.24.0",
     "house-policy",
+    "ty==1.4.0",
 ]
 
 [tool.uv.sources]

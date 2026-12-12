@@ -38,5 +38,8 @@ jobs:
       - name: Check architecture and test quality with Smelt
         run: uv run --no-sync smelt check --fail-on warning --format github
 
+      - name: Type-check the SDK, its public contracts and examples
+        run: uv run --no-sync ty check hueify/sdk tests/sdk examples
+
       - name: Run tests
         run: uv run --no-sync pytest

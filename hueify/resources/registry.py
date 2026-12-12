@@ -8,7 +8,8 @@ from pydantic import BaseModel, RootModel, TypeAdapter
 
 from hueify import models as m
 from hueify.http import HttpClient
-from hueify.resources.base import ResourceId, ResourceNamespace
+from hueify.resources.base import ResourceId, ResourceNamespace, UpdateNamespace
+from hueify.resources.services import EnabledNamespace
 
 _RESOURCE_RESPONSE = TypeAdapter(m.HueApiResponse[m.AnyHueResource])
 _RAW_RESPONSE = TypeAdapter(m.HueApiResponse[m.HueResource])
@@ -56,12 +57,38 @@ class ResourceRegistry:
     """List every resource, resolve references, or address a raw endpoint."""
 
     def __init__(
-        self, http_client: HttpClient, namespaces: Iterable[ResourceNamespace]
+        self, http_client: HttpClient, namespaces: Iterable[ResourceNamespace] = ()
     ) -> None:
         self._http_client = http_client
-        self._namespaces = {
-            namespace.resource_type: namespace for namespace in namespaces
-        }
+        self._namespaces: dict[str, ResourceNamespace] = {}
+        for namespace in namespaces:
+            self.register(namespace)
+
+    def register[N: ResourceNamespace](self, namespace: N) -> N:
+        """Bind one endpoint without erasing the concrete namespace type."""
+        kind = namespace.resource_type
+        if kind in self._namespaces:
+            raise ValueError(f"Duplicate namespace for {kind}")
+        self._namespaces[kind] = namespace
+        return namespace
+
+    def read_only[R: m.HueResource](
+        self, kind: str, response: type[m.HueApiResponse[R]]
+    ) -> ResourceNamespace[R]:
+        namespace = ResourceNamespace(kind, TypeAdapter(response), self._http_client)
+        return self.register(namespace)
+
+    def writable[R: m.HueResource, U: m.HueModel](
+        self, kind: str, model: type[R], update: type[U]
+    ) -> UpdateNamespace[R, U]:
+        namespace = UpdateNamespace(kind, model, update, self._http_client)
+        return self.register(namespace)
+
+    def enabled[R: m.HueResource](
+        self, kind: str, model: type[R]
+    ) -> EnabledNamespace[R, m.EnabledUpdate]:
+        namespace = EnabledNamespace(kind, model, m.EnabledUpdate, self._http_client)
+        return self.register(namespace)
 
     @property
     def types(self) -> tuple[str, ...]:

@@ -32,18 +32,13 @@ class LightNamespace(LightCommands, UpdateNamespace[Light, LightUpdate]):
     def __init__(self, http_client: HttpClient) -> None:
         super().__init__("light", Light, LightUpdate, http_client)
 
-    async def update(
-        self, light_id: ResourceId, data: LightUpdate
-    ) -> HueApiResponse[ResourceIdentifier]:
-        return await super().update(light_id, data)
-
     async def apply(
-        self, light_id: ResourceId, update: LightUpdate
+        self, resource_id: ResourceId, update: LightUpdate
     ) -> HueApiResponse[ResourceIdentifier]:
-        return await self.update(light_id, update)
+        return await self.update(resource_id, update)
 
-    async def is_on(self, light_id: ResourceId) -> bool:
-        return (await self.get_one(light_id)).on.on
+    async def is_on(self, resource_id: ResourceId) -> bool:
+        return (await self.get_one(resource_id)).on.on
 
     async def set_effect(
         self,

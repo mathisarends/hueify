@@ -2,6 +2,58 @@
 
 ## After `v0.11.0`
 
+### Typed Hue SDK
+
+You can keep `Hueify()` and your existing CLIP calls. Review the
+[breaking changes](../CHANGELOG.md#unreleased) first, especially if you
+import models from the package root or use keyword IDs.
+
+| Existing code | Migration |
+| --- | --- |
+| `from hueify import Light` for a snapshot | `from hueify.models import Light`. Also applies to Device, Room, Zone, Scene and SmartScene. |
+| `lights.update(light_id=id, data=request)` | `lights.update(resource_id=id, data=request)` |
+| `rooms.toggle(group_id=id)` | `rooms.toggle(resource_id=id)` |
+| `scenes.update(scene_id=id, data=request)` | `scenes.update(resource_id=id, data=request)` |
+| `entertainment.update(area_id=id, data=request)` | `entertainment.update(resource_id=id, data=request)` |
+| `isinstance(request, EnabledUpdate)` for all enable-capable requests | Check against `hueify.models.EnabledRequest` |
+| Passing a subclass to a native update | Construct the endpoint's declared [update model](clip-v2-coverage.md#namespace-inventory) directly |
+
+#### Adopt handles incrementally
+
+Open `Hue` once. The native client is `hue.clip`. Existing code that takes
+a `Hueify` instance can receive `hue.clip` and use the same credentials,
+transport and event stream. Close only the outer client.
+
+```python
+from hueify import Color, Hue
+
+async with Hue() as hue:
+    desk = await hue.lights.by_name("Desk")
+    await desk.on(brightness=60, color=Color.kelvin(2700), fade=2)
+    state = await desk.read()
+    native = await hue.clip.lights.get_one(desk.id)
+    print(state.is_on, native.on.on)
+```
+
+| Native call on `Hueify` | Handle equivalent on `Hue` |
+| --- | --- |
+| `(await hue.lights.list()).data` | `await hue.lights.read_all()` for snapshots or `await hue.lights.list()` for handles |
+| `await hue.lights.find_by_name("Desk", fuzzy=False)` | `await hue.lights.by_name("Desk")` for a handle. Call `await desk.read()` for state. |
+| `await hue.lights.get_one(id)` | `desk = hue.lights.by_id(id)`, then `await desk.read()` |
+| `await hue.lights.turn_on(id, transition=2)` | `await desk.on(fade=2)` |
+| `await hue.lights.set_brightness(id, 0)` | `await desk.off()`. Use `desk.on(brightness=...)` for nonzero brightness with power on. |
+| `await hue.lights.set_hex(id, "#f80")` | `await desk.on(color=Color.hex("#f80"))` |
+| `await hue.lights.set_state(id, brightness=30)` | `await desk.set(brightness=30)` |
+| `await hue.scenes.find_by_name("Focus", group_id=room.id)` | `await room.scenes.by_name("Focus")` |
+| `hue.on(ResourceType.LIGHT, handler)` and `await hue.start_stream()` | `hue.lights.on_change(handler)` in a running event loop, or `async for event in hue.lights.watch()` |
+| `hue.entertainment.stream(area)` | `area.stream()` on an area found with `await hue.entertainment.by_name("TV")` |
+
+Handle commands return `None` on acceptance. Catch `BridgeError` for CLIP
+failures, including `PartialFailureError`. Keep native calls to inspect
+`response.data` and `response.errors` together or to opt into fuzzy matching.
+High-level `by_name()` is always exact after case folding and trimming.
+See [resources](guides/resources.md) and [events](guides/events.md).
+
 ### Stream timing, colors and model imports
 
 The numeric values keep their original units. The following updates apply to

@@ -55,6 +55,10 @@ architecture:
       modules: [hueify.hueify]
       may_depend_on: [models, credentials, http, resources, sse, entertainment, retry]
       third_party: {default: deny, allow: [httpx2, pydantic]}
+    sdk:
+      modules: [hueify.sdk]
+      may_depend_on: [client, models, color, http, resources, sse, entertainment]
+      third_party: {default: deny, allow: [httpx2, pydantic]}
   packages:
     facades:
       match: hueify.*

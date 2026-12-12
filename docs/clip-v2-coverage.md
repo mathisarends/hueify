@@ -20,6 +20,10 @@ some writable fields and advanced creation/deletion workflows.
 
 ## Namespace inventory
 
+This reference uses `hue` for the native `Hueify` client. Inside an
+`async with Hue() as home` block, use `hue = home.clip` for every example
+and table below. The [SDK guide](guides/resources.md) covers handles.
+
 Each namespace exposes `list()`, `get(id)` and `get_one(id)`. `find_by_name()`
 uses metadata names or a native name field and skips unnamed services. It
 raises ResourceNotFoundError if no named resource matches.

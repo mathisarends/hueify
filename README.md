@@ -5,19 +5,20 @@
 [![CI status](https://img.shields.io/github/actions/workflow/status/mathisarends/hueify/ci.yaml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/mathisarends/hueify/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge)](https://github.com/mathisarends/hueify/blob/main/LICENSE)
 
-Control your Philips Hue lights from async Python.
-
-Hueify talks to your Hue Bridge over the local network. Lights, rooms and zones
-share the same commands, changes reach your code as they happen, and everything
-the bridge returns is a typed model.
+Control your Philips Hue lights from async Python. Find a lamp by name, turn on a
+room with a single write or follow a motion sensor in real time.
 
 ## Get started
 
 **1. Install Hueify**
 
+The new `Hue` API is unreleased. Run this from the checkout to try it.
+
 ```bash
-pip install hueify
+pip install .
 ```
+
+For the latest published release, use `pip install hueify`.
 
 **2. Connect your bridge**
 
@@ -39,20 +40,18 @@ Only light shows need the client key, but save it now: the bridge won't show it 
 
 **3. Switch on a light**
 
-Use the names you see in the Hue app:
+Use the name from your Hue app.
 
 ```python
 import asyncio
 
-from hueify import Hueify
+from hueify import Color, Hue
 
 
 async def main() -> None:
-    async with Hueify() as hue:
-        desk = await hue.lights.find_by_name("Desk")
-
-        await hue.lights.turn_on(desk.id, brightness=60)
-        await hue.lights.set_hex(desk.id, "#ff8800")
+    async with Hue() as hue:
+        desk = await hue.lights.by_name("Desk")
+        await desk.on(brightness=60, color=Color.kelvin(2700), fade=2)
 
 
 asyncio.run(main())
@@ -60,76 +59,68 @@ asyncio.run(main())
 
 ## What you can do
 
-The snippets below run inside the same `async with Hueify() as hue:` block.
+The next snippets run inside the same `async with Hue() as hue` block.
 
-### Control a whole room
-
-Every light command also works on `hue.rooms` and `hue.zones`:
+### Find a light and read its state
 
 ```python
-office = await hue.rooms.find_by_name("Office")
+for state in await hue.lights.read_all():
+    print(state.name, state.is_on, state.brightness)
 
-await hue.rooms.turn_on(office.id, brightness=70)            # percent
-await hue.rooms.set_color_temperature(office.id, 2700)       # kelvin
-await hue.rooms.brighten(office.id, by=10)
-await hue.rooms.turn_off(office.id, transition=3)            # fade out over 3 seconds
+desk = await hue.lights.by_name("Desk", room="Office")
+await desk.set(brightness=30)
+await desk.off(fade=2)
 ```
 
-See [all commands](https://github.com/mathisarends/hueify/blob/main/docs/guides/lights.md).
+`on()` switches on and applies settings in one write. `set()` leaves power out
+of the request. Commands raise on bridge errors. [All light commands](https://github.com/mathisarends/hueify/blob/main/docs/guides/lights.md).
 
-### Play a scene
+### Control a room and play a scene
 
 ```python
-relax = await hue.scenes.find_by_name("Relax", group_id=office.id)
-
-await hue.scenes.activate(relax.id, transition=2)
+office = await hue.rooms.by_name("Office")
+await office.activate_scene("Focus")
+desk = await office.lights.by_name("Desk")
+await desk.on(color=Color.hex("#ff8800"))
+await office.off(fade=5)
 ```
 
-### React to changes
+Names match exactly after trimming and case folding. For a known ID,
+`hue.lights.by_id(light_id)` builds a handle locally. Use `await desk.read()`
+for a fresh snapshot.
 
-Get notified when a light changes, whether through your code, the Hue app or a
-wall switch:
+### React to motion
 
 ```python
-from hueify.models import LightEvent, ResourceType
+hall = await hue.rooms.by_name("Hall")
+motion = await hue.motions.by_name("Hall sensor")
 
-
-@hue.on(ResourceType.LIGHT)
-async def on_light(event: LightEvent) -> None:
-    print(event.id, event.is_on, event.brightness)
-
-
-await hue.start_stream()
-await asyncio.Event().wait()  # keep listening
+async for event in motion.watch():
+    if event.detected is True:
+        await hall.on(brightness=30)
 ```
 
-An event contains only what changed; everything else is `None`. Lost connections
-[recover on their own](https://github.com/mathisarends/hueify/blob/main/docs/guides/events.md#reconnects).
+The first subscription opens a shared event stream. Subscribe to one device,
+a collection or the whole bridge with `hue.watch()`.
 
-### Read sensors
+### Access CLIP v2 and raw JSON
 
 ```python
-for sensor in (await hue.temperatures.list()).data:
-    print(sensor.celsius)
+response = await hue.clip.lights.get(desk.id)
+response.raise_for_errors()
+payload = await hue.raw.get(f"light/{desk.id}")
 ```
 
-Motion, light level, buttons, batteries and
-[every other resource](https://github.com/mathisarends/hueify/blob/main/docs/guides/resources.md)
-work the same way.
+Every native namespace remains available through `hue.clip`. For existing
+applications, `Hueify()` still opens that client directly.
 
 ### Stream a light show
 
-Normal commands are too slow for music or games. An entertainment area from your
-Hue app takes about 25 color updates per second:
-
-```bash
-pip install "hueify[entertainment]"
-```
+Run `pip install ".[entertainment]"` in the checkout and configure an area in the Hue app.
 
 ```python
-area = await hue.entertainment.find_by_name("TV")
-
-async with hue.entertainment.stream(area) as stream:
+area = await hue.entertainment.by_name("TV")
+async with area.stream() as stream:
     for color in ("#ff0000", "#00ff00", "#0000ff"):
         stream.set_all(color)
         await asyncio.sleep(0.5)

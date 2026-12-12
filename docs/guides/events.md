@@ -1,30 +1,44 @@
 # Events
 
-The bridge reports changes the moment they happen, no matter who caused them. Register
-handlers, then start the stream:
-
 ```python
-import asyncio
+from hueify import Hue
 
-from hueify import Hueify
-from hueify.models import HueEvent, LightEvent, ResourceType
-
-async with Hueify() as hue:
-
-    @hue.on(ResourceType.LIGHT)
-    async def on_light(event: LightEvent) -> None:
-        print(event.id, event.is_on, event.brightness)
-
-    @hue.on("*")
-    async def on_any(event: HueEvent) -> None:
-        print(event.type, event.id)
-
-    await hue.start_stream()
-    await asyncio.Event().wait()
+async with Hue() as hue:
+    desk = await hue.lights.by_name("Desk")
+    async for event in desk.watch():
+        if event.brightness is not None:
+            print(event.brightness)
 ```
 
-`hue.off(resource_type, handler)` removes a handler, and `hue.stop_stream()` ends the
-stream. Leaving the context manager also ends it.
+Use `hue.watch()` for all resources, `hue.lights.watch()` for every light or
+`desk.watch()` for that light's ID. Each iterator subscribes on its first
+iteration. A room watch reports room metadata and membership changes. Light
+changes use the light event stream.
+
+The iterators and callbacks share a connection until you stop the stream or
+close the client. A terminal stream error reaches each iterator after buffered
+changes. Stopping normally ends the iteration. For a deterministic early exit,
+wrap an iterator in `async with contextlib.aclosing(desk.watch()) as changes`.
+
+## Register a callback
+
+```python
+from hueify.models import LightEvent
+
+@hue.lights.on_change
+async def on_light(event: LightEvent) -> None:
+    print(event.id, event.is_on, event.brightness)
+
+await hue.events.start(timeout_seconds=5)
+await desk.on(brightness=60)
+# Remove the callback when your application has finished listening.
+hue.lights.off_change(on_light)
+```
+
+Register inside the running event loop. Registration schedules the connection
+immediately. Use `await hue.events.start(timeout_seconds=5)` if a write must
+wait until the connection opens. Unsubscribe on the same collection or handle
+that registered the callback.
 
 ## What an event contains
 
@@ -41,7 +55,7 @@ Every resource type has its own event class, such as `MotionEvent`, `ButtonEvent
 A delete event may contain nothing but the ID and type:
 
 ```python
-@hue.on(ResourceType.LIGHT)
+@hue.lights.on_change
 async def on_light(event: LightEvent) -> None:
     if event.operation == "delete":
         print("Removed light:", event.id)
@@ -52,11 +66,11 @@ malformed event is logged and skipped; the valid ones next to it still arrive.
 
 ## Wait for the connection
 
-`await hue.start_stream()` returns right away and connects in the background. Pass a
+`await hue.events.start()` returns right away and connects in the background. Pass a
 timeout to wait for the first connection:
 
 ```python
-await hue.start_stream(timeout_seconds=5)
+await hue.events.start(timeout_seconds=5)
 ```
 
 - A rejected application key stops the stream and raises `StreamAuthenticationError`.
@@ -88,7 +102,7 @@ good. If you keep a local copy of the state, reload it whenever the connection i
 from hueify import ConnectionStatus
 
 
-@hue.on_connection_change
+@hue.events.on_connection_change
 async def on_connection(status: ConnectionStatus) -> None:
     if status.connected:
         await resync()
@@ -97,12 +111,12 @@ async def on_connection(status: ConnectionStatus) -> None:
 ### Limit and observe retries
 
 ```python
-from hueify import Hueify, ReconnectPolicy, RetryEvent, StreamEvent
+from hueify import Hue, ReconnectPolicy, RetryEvent, StreamEvent
 
-hue = Hueify(reconnect=ReconnectPolicy(max_retries=3))
+hue = Hue(reconnect=ReconnectPolicy(max_retries=3))
 
 
-@hue.on(StreamEvent.RETRY)
+@hue.clip.on(StreamEvent.RETRY)
 async def report_retry(event: RetryEvent) -> None:
     print(event)  # SSE: retrying 1/3 in 4.2s
 ```
@@ -141,11 +155,15 @@ defaults to 10.
 Events are handled in the order they arrive. All handlers for one event finish before the
 next event begins.
 
-Up to 256 events wait in a queue; change this with `Hueify(event_queue_size=512)`. When it
-is full, Hueify stops reading until there is space and logs it. No events are dropped.
+Up to 256 events wait in a queue. Change this with `Hue(event_queue_size=512)`. When it
+is full, Hueify stops reading until there is space and logs it. Each iterator
+also has a bounded buffer of this capacity. A slow iterator
+drains its pending changes and raises `EventOverflowError` without blocking
+other subscribers. Read current state again before starting a new iterator.
 
 The queue survives reconnects. After a reconnect, waiting events are handled before your
-connection handlers run, so an old event cannot overwrite the state you just reloaded.
+connection handlers run, so a callback can reload state after processing queued
+events. Iterators can still hold older buffered events.
 
 > [!WARNING]
 > Don't wait for a connection handler inside an event handler. The connection handler
@@ -154,7 +172,7 @@ connection handlers run, so an old event cannot overwrite the state you just rel
 
 ## Stop from inside a handler
 
-`await hue.stop_stream()` cancels running handlers, discards waiting events and waits for
+`await hue.events.stop()` cancels running handlers, discards waiting events and waits for
 cleanup. Called from an event or connection handler, it only requests the stop and returns
 at once. Return from the handler soon after; it may be cancelled at its next `await`.
 

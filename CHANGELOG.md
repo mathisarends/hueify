@@ -9,6 +9,29 @@ the entries under a version and date and start a new Unreleased section.
 
 ### Breaking
 
+- Six top-level imports now refer to SDK handles. For the Pydantic snapshots,
+  change `from hueify import Device, Light, Room, Scene, SmartScene, Zone` to
+  `from hueify.models import Device, Light, Room, Scene, SmartScene, Zone`.
+  This also applies to annotations, `isinstance` checks and validation code
+  that keeps using the native `Hueify` client.
+- Native `update()` on lights, rooms, zones, scenes and entertainment areas now
+  takes `resource_id=` in place of `light_id=`, `group_id=`, `scene_id=` or
+  `area_id=`. The same rename applies to `apply()` and `is_on()` on lights,
+  rooms and zones and to `toggle()` on rooms and zones. Positional IDs still
+  work. The scene lookup filter remains `group_id=`.
+- Typed `update()` requires the endpoint's exact request class, including for
+  custom subclasses. Use `EnabledUpdate` on enable-only endpoints,
+  `MotionUpdate` on motion and `BehaviorInstanceUpdate` on behavior instances.
+  The latter two now share `EnabledRequest` with `EnabledUpdate` and no longer
+  inherit from it. `SmartSceneCreate` is separate from `SmartSceneUpdate`.
+  Pass the update model for PUT and the create model for POST. For firmware
+  extensions, pass a dictionary to `hue.raw.put(path, data)`.
+- Constructing a `ResourceRegistry` with duplicate endpoint types now raises
+  `ValueError`. Supply a single namespace per resource type.
+- Closing a client permanently closes its event stream. Use
+  `await hue.events.stop()` for a temporary pause and `await hue.events.start()`
+  to restart. Open a new client after `close()`.
+  See the [SDK migration guide](docs/migration.md#typed-hue-sdk).
 - Stream timeouts and retry delays now name their unit in seconds. Pass RGB
   channels and the frame color space by keyword. Two incidental model import
   paths were removed. See the [API migration table](docs/migration.md#stream-timing-colors-and-model-imports).
@@ -18,12 +41,23 @@ the entries under a version and date and start a new Unreleased section.
 
 ### Added
 
+- `Hue` provides typed handles, exact name and UUID lookup, room-scoped lights
+  and scenes, sensor discovery via owning devices, reusable `Color` values
+  and fresh state with `read()` and `read_all()`. Handle commands raise on
+  bridge errors, including partial responses. The existing `Hueify` API
+  remains available directly and as `hue.clip`. Use `hue.raw` for JSON.
+- Use `watch()` on the client, a collection or a handle, or register an
+  `on_change` callback. Subscriptions start one shared connection. A slow
+  iterator receives `EventOverflowError` when its own buffer fills.
+- The SDK, its contract tests and the runnable examples are type-checked in CI.
 - Import `to_stream_rgb` directly from `hueify.entertainment`.
 - Smelt uses the shared house policy to check package dependencies, public
   imports and test quality in CI and in the local pre-commit hook.
 
 ### Fixed
 
+- Typed writes reject payloads for a different endpoint before sending a
+  request. Group and light overrides accept the shared ID keyword.
 - Scene recall and SSE reconnection now keep explicitly supplied request and
   policy objects even when they evaluate to false.
 

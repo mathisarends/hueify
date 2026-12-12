@@ -1,43 +1,27 @@
-"""Getting from a name or an ID to a resource, and what happens when it is gone."""
+"""Choose an exact name, narrow the room or reuse a known ID."""
 
 import asyncio
 
-from hueify import Hueify, ResourceNotFoundError
-
-# adjust to a light name that exists in your setup
-LIGHT_NAME = "Desk"
+from hueify import AmbiguousResourceError, Hue, ResourceNotFoundError
 
 
 async def main() -> None:
-    async with Hueify() as hue:
-        # list() returns the raw Hue envelope with errors and data
-        response = await hue.lights.list()
-        names = [light.name for light in response.data]
-        print("lights:", names)
-        print("errors:", response.errors)
+    async with Hue() as hue:
+        for light in await hue.lights.list():
+            print(light.name, light.id)
 
-        # find_by_name() resolves the name shown in the Hue app
-        light = await hue.lights.find_by_name(LIGHT_NAME)
-        print(f"{light.name} has ID {light.id}")
-
-        # get_one() takes an ID and hands back the resource itself
-        same_light = await hue.lights.get_one(light.id)
-        print("on:", same_light.is_on)
-
-        # get() keeps the envelope if you want the errors alongside the data
-        envelope = await hue.lights.get(light.id)
-        print("payload:", envelope.model_dump(mode="json"))
-
-        # rooms, zones and scenes are looked up the same way
-        for namespace in (hue.rooms, hue.zones, hue.scenes):
-            names = [item.name for item in (await namespace.list()).data]
-            print(f"{namespace.resource_type}: {names}")
-
-        # a name that does not exist tells you which ones do
         try:
-            await hue.lights.find_by_name("Does not exist")
+            desk = await hue.lights.by_name("Desk")
+        except AmbiguousResourceError as error:
+            print("Matching IDs", error.candidates)
+            desk = await hue.lights.by_name("Desk", room="Office")
         except ResourceNotFoundError as error:
-            print("expected:", error)
+            print(error)
+            return
+
+        same_desk = hue.lights.by_id(desk.id)
+        state = await same_desk.read()
+        print(state)
 
 
 if __name__ == "__main__":

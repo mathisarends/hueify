@@ -41,21 +41,23 @@ bridges on your network. If you already know the IP address, skip it.
 Constructor arguments win over the environment:
 
 ```python
-hue = Hueify(bridge_ip="192.168.1.10", app_key="…")
+from hueify import Hue
+
+hue = Hue(bridge_ip="192.168.1.10", app_key="…")
 ```
 
-If something is missing, `Hueify()` raises `MissingCredentialsError` and explains
-how to fix it.
+If something is missing, `Hue()` raises `MissingCredentialsError` and explains
+how to fix it. The native `Hueify` client accepts the same connection settings.
 
 ## Open and close the client
 
-`Hueify` owns one HTTP client. Use it as an async context manager or call
+`Hue` owns one HTTP client. Use it as an async context manager or call
 `await hue.close()` yourself. Entering the context does not contact the bridge yet.
 
 ## Timeouts, TLS and transport
 
 ```python
-async with Hueify(timeout=5.0, verify_ssl=True) as hue:
+async with Hue(timeout=5.0, verify_ssl=True) as hue:
     lights = await hue.lights.list()
 ```
 
@@ -63,7 +65,7 @@ async with Hueify(timeout=5.0, verify_ssl=True) as hue:
 | --- | --- | --- |
 | `timeout` | `10` seconds | REST timeout. Also accepts `httpx2.Timeout` or `None`. |
 | `verify_ssl` | `False` | Certificate checks for REST requests and the event stream, including reconnects. |
-| `transport` | `None` | An `httpx2.AsyncBaseTransport` for custom networking, or `httpx2.MockTransport` for tests. Closing Hueify closes it. |
+| `transport` | `None` | An `httpx2.AsyncBaseTransport` for custom networking, or `httpx2.MockTransport` for tests. Closing the client closes it. |
 | `reconnect` | `ReconnectPolicy()` | Timing and limits for [event stream reconnects](events.md#reconnects). |
 | `event_queue_size` | `256` | How many [events may wait](events.md#order-and-backpressure) for your handlers. |
 

@@ -9,7 +9,7 @@ from hueify.models import (
     DeviceSoftwareUpdateUpdate,
     DeviceUpdate,
     DiscoveryAction,
-    EnabledUpdate,
+    EnabledRequest,
     GeofenceClient,
     GeofenceClientUpdate,
     Homekit,
@@ -37,7 +37,7 @@ from hueify.models import (
 from hueify.resources.base import ResourceId, UpdateNamespace
 
 
-class EnabledNamespace[TResource: HueResource, TUpdate: EnabledUpdate](
+class EnabledNamespace[TResource: HueResource, TUpdate: EnabledRequest](
     UpdateNamespace[TResource, TUpdate]
 ):
     async def enable(

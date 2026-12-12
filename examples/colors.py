@@ -1,38 +1,31 @@
-"""The two ways to set a color, and how they map to Hue values."""
+"""Apply reusable colors through a single command."""
 
 import asyncio
 
-from hueify import Hueify
-from hueify.color import kelvin_to_mirek, to_xy, xy_to_hex
+from hueify import Color, Hue
 
-# adjust to a light name that exists in your setup
-LIGHT_NAME = "Desk"
-COLOR_HOLD_SECONDS = 2
+PALETTE = (
+    Color.kelvin(2700),
+    Color.hex("#ff8800"),
+    Color.rgb(0, 128, 255),
+    Color.named("gold"),
+    Color.xy(0.5, 0.4),
+)
+
+STEP_SECONDS = 2
 
 
 async def main() -> None:
-    print("#ff8800 ->", to_xy("#ff8800"))
-    print("2700K ->", kelvin_to_mirek(2700), "mirek")
-
-    async with Hueify() as hue:
-        light = await hue.lights.find_by_name(LIGHT_NAME)
-
-        await hue.lights.set_hex(light.id, "#ff8800", brightness=70)
-        await asyncio.sleep(COLOR_HOLD_SECONDS)
-
-        await hue.lights.set_rgb(light.id, red=0, green=128, blue=255, brightness=70)
-        await asyncio.sleep(COLOR_HOLD_SECONDS)
-
-        # to_xy also resolves named colors, for values that arrive as strings
-        await hue.lights.set_state(light.id, on=True, color=to_xy("warm white"))
-        await asyncio.sleep(COLOR_HOLD_SECONDS)
-
-        # and read back the current color as something you can print
-        current = await hue.lights.get_one(light.id)
-        if current.xy:
-            print("current color:", xy_to_hex(current.xy, current.brightness or 100))
-
-        await hue.lights.turn_off(light.id)
+    async with Hue() as hue:
+        desk = await hue.lights.by_name("Desk")
+        capabilities = await desk.capabilities()
+        for color in PALETTE:
+            if color.coordinates is not None and not capabilities.supports_color:
+                continue
+            if color.mirek is not None and not capabilities.supports_temperature:
+                continue
+            await desk.on(color=color, fade=1)
+            await asyncio.sleep(STEP_SECONDS)
 
 
 if __name__ == "__main__":
