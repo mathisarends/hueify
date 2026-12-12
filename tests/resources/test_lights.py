@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from hueify.errors import ResourceNotFoundError
+from hueify import LightNamespace, ResourceNotFoundError
 from hueify.http import HttpClient
 from hueify.models import (
     ColorXY,
@@ -13,7 +13,6 @@ from hueify.models import (
     ResourceIdentifier,
     ResourceType,
 )
-from hueify.resources import LightNamespace
 
 LIGHT_ID = UUID("11111111-1111-1111-1111-111111111111")
 DEVICE_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -157,7 +156,7 @@ async def test_set_hex_and_set_rgb_agree_on_the_same_color(
     await lights.set_hex(LIGHT_ID, "#ff0000")
     from_hex = sent_update(client)["color"]["xy"]
 
-    await lights.set_rgb(LIGHT_ID, 255, 0, 0)
+    await lights.set_rgb(LIGHT_ID, red=255, green=0, blue=0)
 
     assert sent_update(client)["color"]["xy"] == from_hex
 
@@ -173,7 +172,7 @@ async def test_set_rgb_rejects_an_out_of_range_channel(
     lights: LightNamespace,
 ) -> None:
     with pytest.raises(ValueError, match="Invalid RGB color"):
-        await lights.set_rgb(LIGHT_ID, 255, 0, 256)
+        await lights.set_rgb(LIGHT_ID, red=255, green=0, blue=256)
 
 
 @pytest.mark.asyncio
@@ -181,7 +180,7 @@ async def test_color_commands_switch_the_target_on(
     lights: LightNamespace, client: AsyncMock
 ) -> None:
     for command in (
-        lambda: lights.set_rgb(LIGHT_ID, 0, 128, 255),
+        lambda: lights.set_rgb(LIGHT_ID, red=0, green=128, blue=255),
         lambda: lights.set_hex(LIGHT_ID, "#0080ff"),
     ):
         await command()

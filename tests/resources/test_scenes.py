@@ -3,6 +3,7 @@ from uuid import UUID
 
 import pytest
 
+from hueify import SceneNamespace
 from hueify.http import HttpClient
 from hueify.models import (
     HueApiResponse,
@@ -13,7 +14,6 @@ from hueify.models import (
     SceneRecallRequest,
     SceneUpdate,
 )
-from hueify.resources import SceneNamespace
 
 SCENE_ID = UUID("88888888-8888-8888-8888-888888888888")
 
@@ -110,8 +110,7 @@ async def test_delete_removes_the_specific_scene_endpoint(client: AsyncMock) -> 
 
 @pytest.mark.asyncio
 async def test_same_scene_name_can_be_scoped_to_a_group(client):
-    from hueify import AmbiguousResourceError, ResourceNotFoundError
-    from hueify.models import Scene
+    from hueify import AmbiguousResourceError, ResourceNotFoundError, Scene
 
     groups = [
         "11111111-1111-1111-1111-111111111111",
@@ -150,7 +149,7 @@ async def test_same_scene_name_can_be_scoped_to_a_group(client):
 async def test_scene_group_filter_normalizes_uuid_representations(
     client, representation
 ):
-    from hueify.models import Scene
+    from hueify import Scene
 
     group_id = UUID("abcdefab-1234-4234-8234-abcdefabcdef")
     representations = {

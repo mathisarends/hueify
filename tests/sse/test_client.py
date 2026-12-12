@@ -6,11 +6,13 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
+from hueify import StreamAuthenticationError
 from hueify.credentials import HueBridgeCredentials
-from hueify.errors import StreamAuthenticationError
 from hueify.models import LightEvent, ResourceType
 from hueify.retry import RetryEmitter, RetryEvent
 from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy, client
+
+from .streams import managed_stream
 
 # Keeps the supervisor's backoff below a millisecond so tests stay fast.
 INSTANT_RETRY = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
@@ -184,7 +186,7 @@ class TestLifecycle:
             events._stream, "run_once", new=AsyncMock(side_effect=stay_connected)
         ):
             await events.start()
-            await events.wait_connected(timeout=1)
+            await events.wait_connected(timeout_seconds=1)
 
             await events.stop()
 
@@ -204,7 +206,7 @@ class TestLifecycle:
         ):
             await events.start()
 
-            assert await events.wait_connected(timeout=0.05) is False
+            assert await events.wait_connected(timeout_seconds=0.05) is False
             await events.stop()
 
 
@@ -216,16 +218,14 @@ class TestStartWithTimeout:
                 return False
 
         events = make_events(NoRetries(max_retries=0))
-        try:
+        async with managed_stream(events):
             with patch.object(
                 events._stream, "run_once", side_effect=httpx2.ConnectError("offline")
             ) as connect:
                 with pytest.raises(httpx2.ConnectError, match="offline"):
-                    await events.start(timeout=1)
+                    await events.start(timeout_seconds=1)
                 assert not events.running
                 connect.assert_awaited_once()
-        finally:
-            await events.stop()
 
     @pytest.mark.asyncio
     async def test_returns_once_the_connection_is_open(self) -> None:
@@ -238,7 +238,7 @@ class TestStartWithTimeout:
         with patch.object(
             events._stream, "run_once", new=AsyncMock(side_effect=stay_connected)
         ):
-            await events.start(timeout=1)
+            await events.start(timeout_seconds=1)
 
             assert events.connected is True
             await events.stop()
@@ -251,7 +251,7 @@ class TestStartWithTimeout:
             events._stream, "run_once", new=AsyncMock(side_effect=never_returns)
         ):
             with pytest.raises(TimeoutError):
-                await events.start(timeout=0.05)
+                await events.start(timeout_seconds=0.05)
 
             # Waiting in vain does not stop the stream from trying.
             assert events.running is True
@@ -269,7 +269,7 @@ class TestStartWithTimeout:
             pytest.raises(StreamAuthenticationError) as caught,
         ):
             async with asyncio.timeout(1):
-                await events.start(timeout=30)
+                await events.start(timeout_seconds=30)
 
         assert caught.value is error
         assert not events.running
@@ -290,12 +290,10 @@ class TestStartWithTimeout:
             await never_returns()
 
         with patch.object(events._stream, "run_once", side_effect=connect) as run_once:
-            try:
-                await events.start(timeout=1)
+            async with managed_stream(events):
+                await events.start(timeout_seconds=1)
                 assert events.connected
                 assert run_once.await_count == 2
-            finally:
-                await events.stop()
 
     @pytest.mark.asyncio
     async def test_startup_timeout_reports_retryable_error_and_allows_recovery(
@@ -316,16 +314,14 @@ class TestStartWithTimeout:
             await never_returns()
 
         with patch.object(events._stream, "run_once", side_effect=connect):
-            try:
+            async with managed_stream(events):
                 with pytest.raises(httpx2.ConnectError) as caught:
-                    await events.start(timeout=0.05)
+                    await events.start(timeout_seconds=0.05)
 
                 assert caught.value is error
                 assert events.running
                 allow_connection.set()
-                assert await events.wait_connected(timeout=1)
-            finally:
-                await events.stop()
+                assert await events.wait_connected(timeout_seconds=1)
 
 
 class TestReconnecting:
@@ -345,7 +341,7 @@ class TestReconnecting:
         with patch.object(events._stream, "run_once", new=AsyncMock(side_effect=flaky)):
             await events.start()
 
-            assert await events.wait_connected(timeout=1) is True
+            assert await events.wait_connected(timeout_seconds=1) is True
             assert attempts == 3
             await events.stop()
 
@@ -428,22 +424,23 @@ class TestReconnecting:
         async with server:
             port = server.sockets[0].getsockname()[1]
             policy = ReconnectPolicy(
-                read_timeout=0.2, initial_backoff=60, max_backoff=60, max_retries=0
+                read_timeout_seconds=0.2,
+                initial_backoff=60,
+                max_backoff=60,
+                max_retries=0,
             )
             retried: list[RetryEvent] = []
             events = make_events(policy, emit_retry=retried.append)
             monkeypatch.setattr(
                 events._stream, "_url", f"http://127.0.0.1:{port}/eventstream/clip/v2"
             )
-            try:
-                await events.start(timeout=2)
+            async with managed_stream(events):
+                await events.start(timeout_seconds=2)
                 await asyncio.wait_for(reopened.wait(), timeout=2)
 
                 assert events.running
                 assert events.last_error is None
                 assert retried == []
-            finally:
-                await events.stop()
 
     @pytest.mark.asyncio
     async def test_a_bridge_that_never_answers_counts_as_a_failure(self) -> None:
@@ -491,7 +488,7 @@ class TestReconnecting:
         ):
             await events.start()
 
-            assert await events.wait_connected(timeout=1) is True
+            assert await events.wait_connected(timeout_seconds=1) is True
             assert events.running
             await events.stop()
 
@@ -549,14 +546,12 @@ class TestReconnecting:
             httpx2.AsyncClient, transport=httpx2.MockTransport(respond)
         )
         with patch.object(httpx2, "AsyncClient", client_factory):
-            try:
+            async with managed_stream(events):
                 await events.start()
                 async with asyncio.timeout(1):
                     while events.running:
                         await asyncio.sleep(0)
                 assert isinstance(events.last_error, StreamAuthenticationError)
-            finally:
-                await events.stop()
 
         assert attempts == 4
         assert [event.attempt for event in retried] == [1, 2, 1]
@@ -599,7 +594,7 @@ class TestReconnecting:
             events._stream, "run_once", new=AsyncMock(side_effect=fail_then_recover)
         ):
             await events.start()
-            assert await events.wait_connected(timeout=1) is True
+            assert await events.wait_connected(timeout_seconds=1) is True
             assert events.last_error is None
             await events.stop()
 

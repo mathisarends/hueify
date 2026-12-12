@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
-from hueify.errors import BridgeError, HueifyError
-from hueify.onboarding.registration import register_app_key
+from hueify import BridgeError, HueifyError
+from hueify.onboarding import register_app_key
 
 
 def response_with(payload: list) -> httpx2.Response:

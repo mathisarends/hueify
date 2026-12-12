@@ -25,7 +25,8 @@ async def main() -> None:
 
         await hue.start_stream()
         print("Listening for events - press Ctrl+C to stop.")
-        await asyncio.Event().wait()
+        stop = asyncio.Event()
+        await stop.wait()
 
 
 if __name__ == "__main__":

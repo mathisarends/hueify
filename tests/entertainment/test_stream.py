@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from contextlib import AsyncExitStack
 from functools import partial
 from typing import Self
 from unittest.mock import AsyncMock
@@ -8,20 +9,25 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from hueify import Hueify, RetryEvent, StreamEvent
-from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment import stream as stream_module
-from hueify.entertainment.dtls import DtlsPskConnection
-from hueify.entertainment.namespace import EntertainmentNamespace
-from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
-from hueify.entertainment.source import Tick
-from hueify.entertainment.stream import MAX_RATE, EntertainmentStream
-from hueify.errors import (
+from hueify import (
     BridgeError,
     EntertainmentError,
+    Hueify,
     MissingCredentialsError,
     MissingDependencyError,
+    RetryEvent,
+    StreamEvent,
 )
+from hueify.credentials import HueBridgeCredentials
+from hueify.entertainment import (
+    MAX_RATE,
+    EntertainmentNamespace,
+    EntertainmentStream,
+    Tick,
+)
+from hueify.entertainment import stream as stream_module
+from hueify.entertainment.dtls import DtlsPskConnection
+from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from hueify.models import (
     EntertainmentConfiguration,
     HueApiError,
@@ -146,14 +152,15 @@ class TestOpening:
         self, impatient_handshake, monkeypatch
     ) -> None:
         bridge = FakeBridge(hellos_to_drop=1, finished_to_drop=1)
-        port = await bridge.listen()
-        monkeypatch.setattr(
-            DtlsPskConnection, "connect", partial(DtlsPskConnection.connect, port=port)
-        )
-        rest = httpx2.MockTransport(
-            lambda _: httpx2.Response(200, json={"errors": [], "data": []})
-        )
-        try:
+        async with bridge.listen() as port:
+            monkeypatch.setattr(
+                DtlsPskConnection,
+                "connect",
+                partial(DtlsPskConnection.connect, port=port),
+            )
+            rest = httpx2.MockTransport(
+                lambda _: httpx2.Response(200, json={"errors": [], "data": []})
+            )
             async with Hueify("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
                 seen: list[RetryEvent] = []
 
@@ -167,14 +174,12 @@ class TestOpening:
                             source="entertainment",
                             attempt=1,
                             max_retries=2,
-                            delay=0.0,
+                            delay_seconds=0.0,
                             phase=phase,
                             area_id=AREA_ID,
                         )
                         for phase in ("server_hello", "server_finished")
                     ]
-        finally:
-            bridge.close()
 
     @pytest.mark.asyncio
     async def test_bridge_error_response_does_not_connect_or_stop(
@@ -242,13 +247,21 @@ class TestOpening:
         areas.get_one.assert_awaited_once_with(AREA_ID)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("release_fails", [False, True])
+    @pytest.mark.parametrize(
+        "release_fails, expected_notes, stop_count",
+        [
+            (False, [], 1),
+            (True, ["Could not release entertainment area: connection lost"], 2),
+        ],
+    )
     async def test_gives_the_area_back_when_the_handshake_fails(
         self,
         areas: AsyncMock,
         credentials: HueBridgeCredentials,
         monkeypatch: pytest.MonkeyPatch,
         release_fails: bool,
+        expected_notes: list[str],
+        stop_count: int,
     ) -> None:
         class Refusing:
             async def connect(self, *args: object, **kwargs: object) -> object:
@@ -274,12 +287,9 @@ class TestOpening:
             _ = stream.area
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.frame
-        if release_fails:
-            assert caught.value.__notes__ == [
-                "Could not release entertainment area: connection lost"
-            ]
-            await stream.close()
-            assert areas.stop.await_count == 2
+        assert getattr(caught.value, "__notes__", []) == expected_notes
+        await stream.close()
+        assert areas.stop.await_count == stop_count
 
     @pytest.mark.asyncio
     async def test_a_rejected_start_leaves_the_stream_closed(
@@ -320,11 +330,8 @@ class TestOpening:
         self, areas: AsyncMock, credentials: HueBridgeCredentials, dtls: FakeDtls
     ) -> None:
         stream = make_stream(areas, credentials)
-        await stream.open()
-        try:
+        async with stream:
             await stream.open()
-        finally:
-            await stream.close()
 
         areas.start.assert_awaited_once()
 
@@ -478,26 +485,17 @@ class TestSources:
 
 class TestFailures:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("wait_before_close", [False, True])
     async def test_wait_closed_preserves_the_failure_after_cleanup(
-        self, areas, credentials, monkeypatch, wait_before_close
+        self, areas, credentials, monkeypatch
     ):
         error = EntertainmentError("stream gone")
         failed = FakeConnection(fail_on_send=error)
         FakeDtls(failed).install(monkeypatch)
         stream = make_stream(areas, credentials)
-        await stream.open()
-        try:
-            if wait_before_close:
-                with pytest.raises(EntertainmentError) as caught:
-                    await stream.wait_closed()
-                assert caught.value is error
-            else:
-                async with asyncio.timeout(1):
-                    while stream.sending:
-                        await asyncio.sleep(0)
-        finally:
-            await stream.close()
+        async with stream:
+            async with asyncio.timeout(1):
+                while stream.sending:
+                    await asyncio.sleep(0)
 
         for _ in range(2):
             with pytest.raises(EntertainmentError) as caught:
@@ -519,8 +517,7 @@ class TestFailures:
         previous_start = stream.stats.started_at
         replacement = FakeConnection()
         FakeDtls(replacement).install(monkeypatch)
-        try:
-            await stream.open()
+        async with stream:
             assert failed.closed
             areas.stop.assert_awaited_once_with(AREA_ID)
             assert stream.sending
@@ -528,8 +525,6 @@ class TestFailures:
             assert stream.stats.frames_sent == 0
             assert stream.stats.late_frames == 0
             assert stream.stats.started_at > previous_start
-        finally:
-            await stream.close()
         assert replacement.closed
         assert areas.stop.await_count == 2
 
@@ -540,21 +535,13 @@ class TestFailures:
         first = FakeConnection()
         FakeDtls(first).install(monkeypatch)
         stream = make_stream(areas, credentials)
-        await stream.open()
-        try:
-            async with asyncio.timeout(1):
-                while not first.sent:
-                    await asyncio.sleep(0.01)
-        finally:
-            await stream.close()
+        async with stream:
+            await first.next_frame()
         assert stream.stats.frames_sent > 0
         second = FakeConnection()
         FakeDtls(second).install(monkeypatch)
-        try:
-            await stream.open()
+        async with stream:
             assert stream.stats.frames_sent == 0
-        finally:
-            await stream.close()
 
     @pytest.mark.asyncio
     async def test_concurrent_open_calls_share_one_connection(
@@ -570,25 +557,17 @@ class TestFailures:
         connector = AsyncMock(side_effect=connect)
         monkeypatch.setattr(dtls, "connect", connector)
         stream = make_stream(areas, credentials)
-        first = asyncio.create_task(stream.open())
-        second = None
-        try:
-            async with asyncio.timeout(1):
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(stream.close)
+            async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
+                first = tasks.create_task(stream.open())
                 await entered.wait()
-                second = asyncio.create_task(stream.open())
+                second = tasks.create_task(stream.open())
                 release.set()
                 assert await first is stream
                 assert await second is stream
             connector.assert_awaited_once()
             areas.start.assert_awaited_once()
-        finally:
-            first.cancel()
-            if second is not None:
-                second.cancel()
-            await asyncio.gather(
-                first, *([second] if second else []), return_exceptions=True
-            )
-            await stream.close()
         assert connection.closed
 
     @pytest.mark.asyncio
@@ -602,10 +581,15 @@ class TestFailures:
         FakeDtls(failing).install(monkeypatch)
 
         async with make_stream(areas, credentials) as stream:
-            with pytest.raises(EntertainmentError, match="stream gone"):
+            with pytest.raises(EntertainmentError, match="stream gone") as caught:
                 await stream.wait_closed()
 
-            assert isinstance(stream.error, EntertainmentError)
+            assert caught.value is stream.error
+
+        with pytest.raises(EntertainmentError) as after_close:
+            await stream.wait_closed()
+        assert after_close.value is caught.value
+        assert failing.closed
 
     @pytest.mark.asyncio
     async def test_cancelling_one_waiter_does_not_stop_the_shared_stream(

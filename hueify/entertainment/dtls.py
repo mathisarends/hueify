@@ -116,8 +116,8 @@ class DtlsPskConnection:
         host: str,
         identity: str,
         client_key: str,
-        port: int = ENTERTAINMENT_PORT,
         *,
+        port: int = ENTERTAINMENT_PORT,
         on_retry: _HandshakeRetry | None = None,
     ) -> Self:
         psk = _decoded_client_key(client_key)
@@ -253,7 +253,7 @@ class DtlsPskConnection:
                     _SERVER_FINISHED_TIMEOUT_SECONDS * 2**attempt
                 ):
                     while True:
-                        datagram = await self._receive()
+                        datagram = await self._datagrams.receive()
                         messages = self._read_handshake(datagram)
                         finished = messages.get(HandshakeType.FINISHED)
                         if finished is None:
@@ -290,7 +290,7 @@ class DtlsPskConnection:
             try:
                 async with asyncio.timeout(_FLIGHT_TIMEOUT_SECONDS * 2**attempt):
                     while not wanted <= collected.keys():
-                        datagram = await self._receive()
+                        datagram = await self._datagrams.receive()
                         collected.update(self._read_handshake(datagram))
                 return collected
             except TimeoutError:
@@ -338,7 +338,9 @@ class DtlsPskConnection:
         fragment = (
             payload
             if epoch == 0 or self._protection is None
-            else self._protection.protect(content_type, epoch, sequence, payload)
+            else self._protection.protect(
+                content_type, epoch=epoch, sequence=sequence, plaintext=payload
+            )
         )
         header = struct.pack(
             "!BHH6sH",
@@ -350,15 +352,6 @@ class DtlsPskConnection:
         )
         self._transport.sendto(header + fragment)
         self._send_sequences[epoch] += 1
-
-    async def _receive(self) -> bytes:
-        datagram = await self._datagrams.received.get()
-        if datagram is None:
-            raise EntertainmentError(
-                f"The bridge is not reachable on UDP port {ENTERTAINMENT_PORT}: "
-                f"{self._datagrams.failure}"
-            )
-        return datagram
 
     def _read_handshake(self, datagram: bytes) -> dict[int, HandshakeMessage]:
         messages: dict[int, HandshakeMessage] = {}
@@ -411,7 +404,7 @@ class DtlsPskConnection:
     async def _watch_for_alerts(self) -> None:
         try:
             while True:
-                datagram = await self._receive()
+                datagram = await self._datagrams.receive()
                 for record in parse_records(datagram):
                     if record.content_type != ContentType.ALERT:
                         continue
@@ -429,21 +422,30 @@ class DtlsPskConnection:
 
 class _Datagrams(asyncio.DatagramProtocol):
     def __init__(self) -> None:
-        self.received: asyncio.Queue[bytes | None] = asyncio.Queue()
-        self.failure: OSError | None = None
+        self._received: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self._failure: OSError | None = None
+
+    async def receive(self) -> bytes:
+        datagram = await self._received.get()
+        if datagram is None:
+            raise EntertainmentError(
+                f"The bridge is not reachable on UDP port {ENTERTAINMENT_PORT}: "
+                f"{self._failure}"
+            )
+        return datagram
 
     def datagram_received(self, data: bytes, addr: object) -> None:
-        self.received.put_nowait(data)
+        self._received.put_nowait(data)
 
     def error_received(self, exc: Exception) -> None:
         if isinstance(exc, OSError):
-            self.failure = exc
-        self.received.put_nowait(None)
+            self._failure = exc
+        self._received.put_nowait(None)
 
     def connection_lost(self, exc: Exception | None) -> None:
         if isinstance(exc, OSError):
-            self.failure = exc
-        self.received.put_nowait(None)
+            self._failure = exc
+        self._received.put_nowait(None)
 
 
 def _client_hello(client_random: bytes, cookie: bytes) -> bytes:

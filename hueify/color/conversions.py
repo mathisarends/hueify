@@ -2,24 +2,9 @@
 
 from hueify.models import ColorXY
 
-__all__ = [
-    "MIREK_MAXIMUM",
-    "MIREK_MINIMUM",
-    "NAMED_COLORS",
-    "RGB",
-    "Color",
-    "ColorXY",
-    "hex_to_rgb",
-    "kelvin_to_mirek",
-    "mirek_to_kelvin",
-    "rgb_to_xy",
-    "to_rgb",
-    "to_xy",
-    "xy_to_hex",
-    "xy_to_rgb",
-]
-
-type RGB = tuple[int, int, int]
+# Both to_xy and encode_frame accept plain RGB triples from callers.
+type RGBChannels[T] = tuple[T, T, T]  # smelt: ignore[TYP007] -- Public tuple input.
+type RGB = RGBChannels[int]
 type Color = str | RGB | ColorXY
 
 MIREK_MINIMUM = 153

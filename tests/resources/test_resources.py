@@ -3,6 +3,7 @@ from uuid import UUID
 
 import pytest
 
+from hueify import LightNamespace, SceneNamespace
 from hueify.http import HttpClient
 from hueify.models import (
     HueApiResponse,
@@ -13,7 +14,6 @@ from hueify.models import (
     ResourceType,
     SceneRecallRequest,
 )
-from hueify.resources import LightNamespace, SceneNamespace
 
 
 @pytest.fixture

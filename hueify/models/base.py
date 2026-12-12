@@ -18,6 +18,9 @@ from hueify.errors import BridgeError
 BRIDGE_READ_CONTEXT = object()
 FALLBACK_TAG = "other"
 
+# CLIP v2 fixes the JSON field names, so keep the unit in the type.
+type Milliseconds = int
+
 
 def resource_discriminator(variants: object) -> Discriminator:
     """Use the union's declared tags for both bridge payloads and model instances."""

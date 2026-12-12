@@ -1,5 +1,6 @@
 import pytest
 
+from hueify import ColorXY
 from hueify.color import (
     hex_to_rgb,
     kelvin_to_mirek,
@@ -10,7 +11,6 @@ from hueify.color import (
     xy_to_hex,
     xy_to_rgb,
 )
-from hueify.models import ColorXY
 
 
 def test_hex_shorthand_and_longhand_resolve_to_the_same_rgb() -> None:

@@ -260,6 +260,11 @@ wheels = [
 ]
 
 [[package]]
+name = "house-policy"
+version = "0.1.0"
+source = { git = "https://github.com/mathisarends/smelt?subdirectory=policies&tag=v0.24.0#75996ce37cf214b017bdb924853e051d69219e67" }
+
+[[package]]
 name = "hpack"
 version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -328,6 +333,7 @@ entertainment = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "house-policy" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -348,6 +354,7 @@ provides-extras = ["entertainment"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "house-policy", git = "https://github.com/mathisarends/smelt?subdirectory=policies&tag=v0.24.0" },
     { name = "pre-commit", specifier = ">=4.3.0" },
     { name = "pytest", specifier = ">=8.4.1,<9" },
     { name = "pytest-asyncio", specifier = ">=1.1.0,<2" },

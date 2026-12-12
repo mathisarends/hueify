@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.24.0/smelt.schema.json
 version: 2
+extends: [pkg:house_policy/base.yml]
 
 project:
   source_roots: [.]
@@ -70,67 +71,5 @@ style:
   reexports: all
 
 rules:
-  architecture/uncovered-source: error
-  architecture/import-cycle: error
-
-  layout/definition-order: error
-  layout/misplaced-module-logger: warning
-  layout/misplaced-private-constant: warning
-  layout/misplaced-static-helper: warning
-  layout/redundant-module-name: warning
-  layout/redundant-comment: warning
-  visibility/internal-public-member: warning
-  visibility/internal-public-module-symbol: warning
-  visibility/internal-public-attribute: warning
-  visibility/foreign-private-access: warning
-  visibility/test-only-public-function: warning
-  visibility/test-only-public-attribute: warning
-  visibility/deep-package-reexport: warning
-  visibility/foreign-package-reexport: warning
-  visibility/redundant-private-delegate: warning
-
-  modeling/duplicate-class-name: warning
-  modeling/mutable-field-in-frozen-dataclass: warning
-  modeling/prefer-error-name: error
-  modeling/redundant-str-enum-value: warning
-  modeling/dataclass-field-mutation: warning
-  modeling/parallel-record-fields: warning
-  modeling/prefer-str-enum-discriminator: warning
-  typing/implicit-optional-default: warning
-  typing/deprecated-async-contextmanager-return: warning
-  typing/duplicate-literal-type: warning
-  typing/anonymous-dict-type: warning
-  typing/unstructured-kwargs: warning
-  typing/prefer-deferred-annotations: warning
-  typing/prefer-inline-type-parameters: warning
-  typing/duplicate-enum-literal: warning
-  complexity/excess-positional-parameters: warning
-  complexity/duplicate-function: warning
-  complexity/forbidden-nested-conditional: warning
-  complexity/excess-comprehension-loops: warning
-  idioms/bundled-instance-assignment: error
-  idioms/missing-interface-docstring: warning
-  idioms/missing-broad-except-reason: warning
-  idioms/redundant-name-alias: warning
-  idioms/loop-invariant-collection: warning
-  idioms/redundant-getattr: warning
-  idioms/duplicate-narrowing-assert: warning
-  idioms/conditional-dict-unpacking: warning
-  idioms/implicit-keyword-arguments: warning
-  frameworks/prefer-secret-type: warning
   frameworks/prefer-pydantic-model: warning
-
-  tests/missing-outcome-check: warning
-  tests/vacuous-assertion: warning
-  tests/unbounded-wait: warning
-  tests/missing-await-assertion: warning
-  tests/missing-skip-reason: warning
-  tests/nondeterministic-data: warning
-  tests/string-patch-target: error
-  tests/excess-patches: {severity: error, max: 3}
-  tests/independent-case-loop: warning
-  tests/duplicate-test-double: warning
-  tests/missing-mock-spec: warning
-  tests/private-access: error
-  tests/duplicate-fixture-name: warning
-  meta/missing-tool-suppression-reason: warning
+  visibility/foreign-package-reexport: warning

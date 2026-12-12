@@ -1,7 +1,7 @@
 import random
 from unittest.mock import patch
 
-from hueify.sse.retry import Backoff, ReconnectPolicy
+from hueify.sse import Backoff, ReconnectPolicy
 
 
 def make_backoff(**overrides: float) -> Backoff:

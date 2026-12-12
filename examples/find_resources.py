@@ -12,7 +12,8 @@ async def main() -> None:
     async with Hueify() as hue:
         # list() returns the raw Hue envelope with errors and data
         response = await hue.lights.list()
-        print("lights:", [light.name for light in response.data])
+        names = [light.name for light in response.data]
+        print("lights:", names)
         print("errors:", response.errors)
 
         # find_by_name() resolves the name shown in the Hue app

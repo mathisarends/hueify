@@ -51,10 +51,10 @@ class ServerSentEventStream:
         self._verify_ssl = verify_ssl
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
         self._timeout = httpx2.Timeout(
-            connect=policy.connect_timeout,
-            read=policy.read_timeout,
-            write=policy.connect_timeout,
-            pool=policy.connect_timeout,
+            connect=policy.connect_timeout_seconds,
+            read=policy.read_timeout_seconds,
+            write=policy.connect_timeout_seconds,
+            pool=policy.connect_timeout_seconds,
         )
         self._last_event_id: str | None = None
 

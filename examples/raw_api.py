@@ -18,6 +18,8 @@ from hueify.models import (
 # adjust to names that exist in your setup
 LIGHT_NAME = "Desk"
 ROOM_NAME = "Office"
+STEP_SECONDS = 2
+EFFECT_SECONDS = 5
 
 
 async def main() -> None:
@@ -29,8 +31,9 @@ async def main() -> None:
             light.id,
             LightUpdate(on=OnState(on=True), dimming=DimmingState(brightness=50)),
         )
-        print("touched:", [item.rid for item in result.data])
-        await asyncio.sleep(2)
+        updated_ids = [item.rid for item in result.data]
+        print("touched:", updated_ids)
+        await asyncio.sleep(STEP_SECONDS)
 
         # The typed request underlying hue.lights.set_effect(); support varies.
         await hue.lights.update(
@@ -39,7 +42,7 @@ async def main() -> None:
                 effects_v2=EffectsV2Update(action=EffectAction(effect="candle"))
             ),
         )
-        await asyncio.sleep(5)
+        await asyncio.sleep(EFFECT_SECONDS)
         await hue.lights.update(
             light.id,
             LightUpdate(

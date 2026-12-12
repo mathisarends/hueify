@@ -61,11 +61,7 @@ class EntertainmentStream:
         *,
         emit_retry: RetryEmitter | None = None,
     ) -> None:
-        if not MIN_RATE <= rate <= MAX_RATE:
-            raise ValueError(
-                f"A stream runs at {MIN_RATE} to {MAX_RATE} frames per second, "
-                f"got {rate}"
-            )
+        _validate_rate(rate)
         if credentials.hue_client_key is None:
             raise MissingCredentialsError(_MISSING_CLIENT_KEY_MESSAGE)
 
@@ -203,7 +199,7 @@ class EntertainmentStream:
                         area_id=area.id,
                         attempt=attempt,
                         max_retries=limit,
-                        delay=0.0,
+                        delay_seconds=0.0,
                     )
                 )
 
@@ -310,6 +306,13 @@ class EntertainmentStream:
             if status != StreamingStatus.INACTIVE:
                 raise
         self._area = None
+
+
+def _validate_rate(rate: int) -> None:
+    if not MIN_RATE <= rate <= MAX_RATE:
+        raise ValueError(
+            f"A stream runs at {MIN_RATE} to {MAX_RATE} frames per second, got {rate}"
+        )
 
 
 def _dtls_connection() -> type[DtlsPskConnection]:

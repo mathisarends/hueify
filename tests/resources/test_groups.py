@@ -3,7 +3,13 @@ from uuid import UUID
 
 import pytest
 
-from hueify.errors import BridgeError, ResourceNotFoundError
+from hueify import (
+    BridgeError,
+    GroupedLightNamespace,
+    ResourceNotFoundError,
+    RoomNamespace,
+    ZoneNamespace,
+)
 from hueify.http import HttpClient
 from hueify.models import (
     GroupCreate,
@@ -19,7 +25,6 @@ from hueify.models import (
     Scene,
     Zone,
 )
-from hueify.resources import GroupedLightNamespace, RoomNamespace, ZoneNamespace
 
 ROOM_ID = UUID("33333333-3333-3333-3333-333333333333")
 ZONE_ID = UUID("55555555-5555-5555-5555-555555555555")

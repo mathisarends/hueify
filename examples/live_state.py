@@ -14,6 +14,7 @@ from hueify.models import LightEvent, ResourceType
 
 # adjust to a light name that exists in your setup
 LIGHT_NAME = "Desk"
+EVENT_WAIT_SECONDS = 3
 
 
 async def main() -> None:
@@ -26,11 +27,11 @@ async def main() -> None:
             if event.id == light.id and event.brightness is not None:
                 print(f"[event]  brightness: {event.brightness}%")
 
-        await hue.start_stream(timeout=5)
+        await hue.start_stream(timeout_seconds=5)
 
         await hue.lights.set_brightness(light.id, 66)
 
-        await asyncio.sleep(3)
+        await asyncio.sleep(EVENT_WAIT_SECONDS)
 
         light = await hue.lights.get_one(light.id)
         print(f"[after]  brightness: {light.brightness}%")

@@ -2,7 +2,7 @@ from collections.abc import Iterable, Mapping
 from enum import IntEnum
 from uuid import UUID
 
-from hueify.color import Color, to_rgb, xy_to_rgb
+from hueify.color import Color, RGBChannels, to_rgb, xy_to_rgb
 from hueify.models import ColorXY
 
 HEADER_LENGTH = 16
@@ -18,7 +18,7 @@ _UINT16_MAX = 0xFFFF
 _UINT8_MAX = 0xFF
 _SEQUENCE_MODULUS = 0x100
 
-type Rgb = tuple[float, float, float]
+type Rgb = RGBChannels[float]
 
 
 class ColorSpace(IntEnum):
@@ -97,6 +97,7 @@ def encode_frame(
     area_id: UUID | str,
     colors: Mapping[int, Rgb],
     sequence: int = 0,
+    *,
     color_space: ColorSpace = ColorSpace.RGB,
 ) -> bytes:
     if len(colors) > MAX_CHANNELS:

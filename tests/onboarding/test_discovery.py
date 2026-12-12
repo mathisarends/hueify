@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
-from hueify.onboarding.discovery import DiscoveredBridge, discover_bridges
+from hueify.onboarding import DiscoveredBridge, discover_bridges
 
 
 def response_with(payload: list, status: int = 200) -> httpx2.Response:

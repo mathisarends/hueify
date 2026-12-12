@@ -14,12 +14,12 @@ class ReconnectPolicy:
     # as a new incident rather than a continuation of the previous one.
     healthy_after: float = 30.0
 
-    connect_timeout: float = 10.0
+    connect_timeout_seconds: float = 10.0
 
     # The bridge stays silent while nothing changes, so this is not a health
     # signal - it is the upper bound on how long a dead socket can look alive.
     # A stream that stays quiet this long is reopened at once, without backoff.
-    read_timeout: float = 90.0
+    read_timeout_seconds: float = 90.0
 
     # Consecutive reconnect attempts after the initial connection attempt.
     # Reopening a quiet stream is not a failure and does not count.

@@ -2,8 +2,7 @@
 
 import asyncio
 
-from hueify import Hueify
-from hueify.models import MotionEvent, ResourceType
+from hueify import Hueify, MotionEvent, ResourceType
 
 
 async def main() -> None:
@@ -22,8 +21,9 @@ async def main() -> None:
         async def on_motion(event: MotionEvent) -> None:
             print("motion:", event.id, event.detected)
 
-        await hue.start_stream(timeout=5)
-        await asyncio.Event().wait()
+        await hue.start_stream(timeout_seconds=5)
+        stop = asyncio.Event()
+        await stop.wait()
 
 
 if __name__ == "__main__":

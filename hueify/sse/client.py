@@ -116,7 +116,7 @@ class EventStream:
     def off_connection_change(self, handler: ConnectionHandler) -> None:
         self._connection.off_change(handler)
 
-    async def start(self, timeout: float | None = None) -> None:
+    async def start(self, timeout_seconds: float | None = None) -> None:
         """Start listening in the background; calling twice is harmless.
 
         Returns as soon as the stream is supervised. Pass a timeout to wait for
@@ -129,13 +129,15 @@ class EventStream:
             task = self._task = asyncio.create_task(self._supervise())
             await asyncio.sleep(0)
 
-        if timeout is None or self.connected:
+        if timeout_seconds is None or self.connected:
             return
 
         connected = asyncio.create_task(self.wait_connected())
         try:
             done, _ = await asyncio.wait(
-                (connected, task), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                (connected, task),
+                timeout=timeout_seconds,
+                return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             connected.cancel()
@@ -150,11 +152,11 @@ class EventStream:
             raise error
         if self._task is task and self._last_error is not None:
             raise self._last_error
-        raise TimeoutError(f"The bridge did not answer within {timeout}s")
+        raise TimeoutError(f"The bridge did not answer within {timeout_seconds}s")
 
-    async def wait_connected(self, timeout: float | None = None) -> bool:
+    async def wait_connected(self, timeout_seconds: float | None = None) -> bool:
         """Wait for the connection to be open, returning ``False`` on timeout."""
-        return await self._connection.wait_connected(timeout)
+        return await self._connection.wait_connected(timeout_seconds)
 
     async def stop(self) -> None:
         """Stop and await cleanup; callbacks only request their own shutdown."""
@@ -223,7 +225,7 @@ class EventStream:
                         source="sse",
                         attempt=self._retries,
                         max_retries=limit,
-                        delay=delay,
+                        delay_seconds=delay,
                     )
                 )
             logger.info("Reconnecting to the event stream in %.1fs", delay)
@@ -247,7 +249,7 @@ class EventStream:
                 # an open stream says nothing about its health. Reconnecting is
                 # how a dead socket gets noticed.
                 logger.debug(
-                    "No data for %.0fs, reconnecting", self._policy.read_timeout
+                    "No data for %.0fs, reconnecting", self._policy.read_timeout_seconds
                 )
                 return True
             self._record_failure(error)

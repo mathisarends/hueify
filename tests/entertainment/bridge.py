@@ -7,6 +7,8 @@ to agree on the wire, not merely on a shared helper.
 
 import asyncio
 import struct
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, closing
 
 from hueify.entertainment.crypto import (
     RecordAuthenticationError,
@@ -65,7 +67,6 @@ class FakeBridge(asyncio.DatagramProtocol):
         self.frames: list[bytes] = []
         self.identity: bytes | None = None
         self.client_finished_verified: bool | None = None
-        self.alerts_received: list[int] = []
         self.handshake_complete = asyncio.Event()
         self.frame_received = asyncio.Event()
 
@@ -80,17 +81,15 @@ class FakeBridge(asyncio.DatagramProtocol):
         self._sequence = 0
         self._message_seq = 0
 
-    async def listen(self) -> int:
-        """Start on a free port and return its number."""
+    @asynccontextmanager
+    async def listen(self) -> AsyncIterator[int]:
+        """Bind a free UDP port for the lifetime of the test."""
         loop = asyncio.get_running_loop()
         transport, _ = await loop.create_datagram_endpoint(
             lambda: self, local_addr=("127.0.0.1", 0)
         )
-        return transport.get_extra_info("socket").getsockname()[1]
-
-    def close(self) -> None:
-        if self._transport is not None:
-            self._transport.close()
+        with closing(transport):
+            yield transport.get_extra_info("socket").getsockname()[1]
 
     async def wait_for_frames(self, count: int, timeout: float = 2.0) -> list[bytes]:
         """Wait until ``count`` frames arrived, and return them."""
@@ -115,8 +114,6 @@ class FakeBridge(asyncio.DatagramProtocol):
             if record.content_type == ContentType.HANDSHAKE:
                 for message in parse_handshake_messages(fragment):
                     self._handle_handshake(message.type, message.body, message.raw)
-            elif record.content_type == ContentType.ALERT:
-                self.alerts_received.append(fragment[1])
             elif record.content_type == ContentType.APPLICATION_DATA:
                 self.frames.append(fragment)
                 self.frame_received.set()
@@ -229,7 +226,10 @@ class FakeBridge(asyncio.DatagramProtocol):
         if self._epoch > 0:
             assert self._server_protection is not None
             fragment = self._server_protection.protect(
-                content_type, self._epoch, self._sequence, payload
+                content_type,
+                epoch=self._epoch,
+                sequence=self._sequence,
+                plaintext=payload,
             )
         header = (
             bytes([content_type])

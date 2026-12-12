@@ -3,9 +3,8 @@ from uuid import UUID
 
 import pytest
 
+from hueify import EntertainmentNamespace, EntertainmentStream, MissingCredentialsError
 from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment import EntertainmentNamespace, EntertainmentStream
-from hueify.errors import MissingCredentialsError
 from hueify.http import HttpClient
 from hueify.models import (
     EntertainmentConfiguration,

@@ -12,10 +12,12 @@ import colorsys
 import contextlib
 import math
 
-from hueify import Hueify
-from hueify.entertainment import Frame, Tick
+from hueify import Frame, Hueify, Tick
 
 AREA_NAME = "Musikbereich"  # an entertainment area from your Hue app
+COLOR_HOLD_SECONDS = 1
+DIM_STEP_SECONDS = 0.04
+WAVE_SECONDS = 10
 
 
 class Wave:
@@ -53,19 +55,19 @@ async def main() -> None:
             # at its own rate in between.
             for color in ("#ff0000", "#00ff00", "#0000ff"):
                 stream.set_all(color)
-                await asyncio.sleep(1)
+                await asyncio.sleep(COLOR_HOLD_SECONDS)
 
             # Or dim the whole area on a curve, one write per step.
             for step in range(50):
                 stream.set_all("#ffaa00", brightness_fraction=abs(math.cos(step / 8)))
-                await asyncio.sleep(0.04)
+                await asyncio.sleep(DIM_STEP_SECONDS)
 
             # Pull: hand over every frame to a source until it is done.
             positions = {
                 channel.channel_id: channel.position.x for channel in stream.channels
             }
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(10):
+                async with asyncio.timeout(WAVE_SECONDS):
                     await stream.run(Wave(positions))
 
         print(f"Sent {stream.stats.frames_sent} frames at {stream.rate} fps.")

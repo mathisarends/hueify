@@ -7,11 +7,13 @@ from uuid import UUID
 import httpx2
 import pytest
 
+from hueify import EventStream, ReconnectPolicy
 from hueify.credentials import HueBridgeCredentials
 from hueify.models import LightEvent
-from hueify.sse import EventStream, ReconnectPolicy
-from hueify.sse.bus import EventBus
+from hueify.sse import EventBus
 from hueify.sse.queue import EventQueue
+
+from .streams import managed_stream
 
 
 def event(number: int) -> LightEvent:
@@ -37,24 +39,17 @@ async def test_full_queue_waits_without_dropping_events(caplog):
     bus = AsyncMock(spec=EventBus)
     queue = EventQueue(bus, capacity=1)
     await queue.dispatch(event(1))
-    blocked = asyncio.create_task(queue.dispatch(event(2)))
-    worker = None
-    try:
+    async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
+        blocked = tasks.create_task(queue.dispatch(event(2)))
         await asyncio.sleep(0)
         assert not blocked.done()
         assert queue.pending == 1
         assert "queue is full" in caplog.text
-        worker = asyncio.create_task(queue.run())
-        async with asyncio.timeout(1):
-            await blocked
-            await queue.join()
-        assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
-    finally:
-        blocked.cancel()
-        await asyncio.gather(blocked, return_exceptions=True)
-        if worker is not None:
-            worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
+        worker = tasks.create_task(queue.run())
+        await blocked
+        await queue.join()
+        worker.cancel()
+    assert [call.args[0].id.int for call in bus.dispatch.await_args_list] == [1, 2]
 
 
 @pytest.mark.asyncio
@@ -93,15 +88,12 @@ async def test_slow_handlers_do_not_block_receiving_and_stop_clears_the_queue():
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await entered.wait()
                 await received.wait()
             assert client.pending_events == 2
-        finally:
-            async with asyncio.timeout(1):
-                await client.stop()
     assert cancelled.is_set()
     assert client.pending_events == 0
     assert calls == [1]
@@ -113,13 +105,11 @@ async def test_slow_handlers_do_not_block_receiving_and_stop_clears_the_queue():
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=idle_connection):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await restarted.wait()
             assert calls == [1]
-        finally:
-            await client.stop()
 
 
 @pytest.mark.asyncio
@@ -152,7 +142,7 @@ async def test_queued_events_survive_reconnect_and_wait_for_prior_handlers():
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=reconnect):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await entered.wait()
@@ -162,8 +152,6 @@ async def test_queued_events_survive_reconnect_and_wait_for_prior_handlers():
                 release.set()
                 await completed.wait()
             assert seen == [1, 2]
-        finally:
-            await client.stop()
 
 
 @pytest.mark.asyncio
@@ -173,15 +161,11 @@ async def test_dispatch_failure_does_not_stop_later_events():
     queue = EventQueue(bus, capacity=2)
     await queue.dispatch(event(1))
     await queue.dispatch(event(2))
-    worker = asyncio.create_task(queue.run())
-    try:
-        async with asyncio.timeout(1):
-            await queue.join()
-        assert bus.dispatch.await_count == 2
-    finally:
+    async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
+        worker = tasks.create_task(queue.run())
+        await queue.join()
         worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.wait_for(worker, timeout=1)
+    assert bus.dispatch.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -217,13 +201,11 @@ async def test_callbacks_can_request_shutdown_without_waiting_on_themselves(call
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await requested.wait()
                 await client.stop()
-        finally:
-            await client.stop()
     assert not client.running
     assert not client.connected
     assert client.pending_events == 0
@@ -244,7 +226,7 @@ async def test_recovery_resync_follows_old_events_even_when_a_handler_waits_for_
         if changed.id.int == 1:
             entered.set()
             await disconnected.wait()
-            assert await client.wait_connected(timeout=1)
+            assert await client.wait_connected(timeout_seconds=1)
         state["on"] = False
         order.append(f"event-{changed.id.int}")
 
@@ -269,14 +251,12 @@ async def test_recovery_resync_follows_old_events_even_when_a_handler_waits_for_
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await resynced.wait()
             assert order == ["event-1", "event-2", "resync"]
             assert state["on"] is True
-        finally:
-            await client.stop()
 
 
 @pytest.mark.asyncio
@@ -293,25 +273,20 @@ async def test_background_task_outliving_its_callback_waits_for_shutdown():
     @client.on("light")
     async def on_event(changed):
         nonlocal background
-        background = asyncio.create_task(stop_later())
+        background = tasks.create_task(stop_later())
 
     async def receive():
         await client._queue.dispatch(event(1))
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with managed_stream(client), asyncio.TaskGroup() as tasks:
             await client.start()
             async with asyncio.timeout(1):
                 await client._queue.join()
                 assert background is not None
                 release.set()
                 await background
-        finally:
-            if background is not None:
-                background.cancel()
-                await asyncio.gather(background, return_exceptions=True)
-            await client.stop()
 
 
 @pytest.mark.asyncio
@@ -334,15 +309,13 @@ async def test_concurrent_stop_calls_do_not_interrupt_handler_cleanup():
         await asyncio.Event().wait()
 
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with managed_stream(client):
             await client.start()
             async with asyncio.timeout(1):
                 await entered.wait()
                 await asyncio.gather(client.stop(), client.stop())
             assert cleaned.is_set()
             assert not client.running
-        finally:
-            await client.stop()
 
 
 @pytest.mark.asyncio
@@ -367,13 +340,17 @@ async def test_cancelling_a_stop_waiter_does_not_cancel_shared_cleanup():
         await client._queue.dispatch(event(1))
         await asyncio.Event().wait()
 
-    waiter = None
     with patch.object(client._stream, "run_once", side_effect=receive):
-        try:
+        async with (
+            managed_stream(client),
+            asyncio.TaskGroup() as tasks,
+            contextlib.AsyncExitStack() as cleanup,
+        ):
+            cleanup.callback(release.set)
             await client.start()
             async with asyncio.timeout(1):
                 await entered.wait()
-                waiter = asyncio.create_task(client.stop())
+                waiter = tasks.create_task(client.stop())
                 await cleaning.wait()
                 waiter.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -382,9 +359,3 @@ async def test_cancelling_a_stop_waiter_does_not_cancel_shared_cleanup():
                 release.set()
                 await client.stop()
             assert cleaned.is_set()
-        finally:
-            release.set()
-            if waiter is not None:
-                waiter.cancel()
-                await asyncio.gather(waiter, return_exceptions=True)
-            await client.stop()

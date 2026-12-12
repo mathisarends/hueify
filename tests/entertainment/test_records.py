@@ -1,8 +1,8 @@
 import pytest
 
+from hueify import EntertainmentError
 from hueify.entertainment.dtls import ContentType, HandshakeType
 from hueify.entertainment.records import parse_handshake_messages, parse_records
-from hueify.errors import EntertainmentError
 
 from .bridge import handshake_message, record
 

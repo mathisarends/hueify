@@ -254,15 +254,18 @@ class LightCommands(ABC):
     async def set_rgb(
         self,
         resource_id: ResourceId,
+        *,
         red: int,
         green: int,
         blue: int,
-        *,
         brightness: float | None = None,
         transition: Transition | None = None,
     ) -> HueApiResponse[ResourceIdentifier]:
         return await self._show_color(
-            resource_id, rgb_to_xy((red, green, blue)), brightness, transition
+            resource_id,
+            rgb_to_xy((red, green, blue)),
+            brightness=brightness,
+            transition=transition,
         )
 
     async def set_hex(
@@ -274,7 +277,10 @@ class LightCommands(ABC):
         transition: Transition | None = None,
     ) -> HueApiResponse[ResourceIdentifier]:
         return await self._show_color(
-            resource_id, rgb_to_xy(hex_to_rgb(hex_color)), brightness, transition
+            resource_id,
+            rgb_to_xy(hex_to_rgb(hex_color)),
+            brightness=brightness,
+            transition=transition,
         )
 
     async def set_color_temperature(
@@ -304,6 +310,7 @@ class LightCommands(ABC):
         self,
         resource_id: ResourceId,
         xy: ColorXY,
+        *,
         brightness: float | None,
         transition: Transition | None,
     ) -> HueApiResponse[ResourceIdentifier]:

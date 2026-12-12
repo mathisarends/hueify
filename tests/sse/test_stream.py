@@ -9,8 +9,8 @@ from uuid import UUID
 import httpx2
 import pytest
 
+from hueify import StreamAuthenticationError
 from hueify.credentials import HueBridgeCredentials
-from hueify.errors import StreamAuthenticationError
 from hueify.models import (
     BehaviorInstanceEvent,
     GroupedLightEvent,
@@ -19,10 +19,12 @@ from hueify.models import (
     MotionEvent,
     SmartSceneEvent,
 )
-from hueify.sse.bus import EventBus
-from hueify.sse.connection import StreamConnection
-from hueify.sse.retry import ReconnectPolicy
-from hueify.sse.stream import ServerSentEventStream
+from hueify.sse import (
+    EventBus,
+    ReconnectPolicy,
+    ServerSentEventStream,
+    StreamConnection,
+)
 
 URL = "https://192.168.1.1/eventstream/clip/v2"
 
@@ -74,9 +76,9 @@ def patched_bridge(
     content_type: str = "text/event-stream",
     connect_error: Exception | None = None,
     stream_error: Exception | None = None,
-) -> Iterator[dict[str, httpx2.Headers]]:
-    """Replace the bridge with a canned response and capture the request headers."""
-    sent: dict[str, httpx2.Headers] = {}
+) -> Iterator[list[httpx2.Request]]:
+    """Replace the bridge with a canned response and capture outgoing requests."""
+    sent: list[httpx2.Request] = []
 
     async def body() -> AsyncIterator[bytes]:
         # A comment line carries no event; servers use them as a greeting.
@@ -87,7 +89,7 @@ def patched_bridge(
             raise stream_error
 
     def respond(request: httpx2.Request) -> httpx2.Response:
-        sent["headers"] = request.headers
+        sent.append(request)
         if connect_error is not None:
             raise connect_error
         return httpx2.Response(
@@ -287,6 +289,29 @@ class TestHandleSse:
 
 class TestRunOnce:
     @pytest.mark.asyncio
+    async def test_applies_distinct_connection_and_read_timeouts_in_seconds(
+        self,
+    ) -> None:
+        stream = ServerSentEventStream(
+            credentials=make_credentials(),
+            event_bus=EventBus(),
+            connection=StreamConnection(),
+            policy=ReconnectPolicy(
+                connect_timeout_seconds=1.5, read_timeout_seconds=42
+            ),
+        )
+
+        with patched_bridge() as sent:
+            await stream.run_once()
+
+        assert sent[0].extensions["timeout"] == {
+            "connect": 1.5,
+            "read": 42,
+            "write": 1.5,
+            "pool": 1.5,
+        }
+
+    @pytest.mark.asyncio
     async def test_dispatches_received_events(self) -> None:
         stream, bus, _ = make_stream()
 
@@ -361,7 +386,7 @@ class TestRunOnce:
         with patched_bridge() as sent:
             await stream.run_once()
 
-        assert "Last-Event-ID" not in sent["headers"]
+        assert "Last-Event-ID" not in sent[-1].headers
 
     @pytest.mark.asyncio
     async def test_reconnect_resumes_after_the_last_seen_event(self) -> None:
@@ -374,7 +399,7 @@ class TestRunOnce:
         with patched_bridge() as sent:
             await stream.run_once()
 
-        assert sent["headers"]["Last-Event-ID"] == "42"
+        assert sent[-1].headers["Last-Event-ID"] == "42"
 
     @pytest.mark.asyncio
     async def test_discards_resume_id_after_attempt_fails_without_an_event(
@@ -392,7 +417,7 @@ class TestRunOnce:
         with patched_bridge() as sent:
             await stream.run_once()
 
-        assert "Last-Event-ID" not in sent["headers"]
+        assert "Last-Event-ID" not in sent[-1].headers
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failure", ["connect", "read", "server"])
@@ -410,7 +435,7 @@ class TestRunOnce:
             await stream.run_once()
         with patched_bridge() as sent:
             await stream.run_once()
-        assert sent["headers"]["Last-Event-ID"] == "42"
+        assert sent[-1].headers["Last-Event-ID"] == "42"
 
     @pytest.mark.asyncio
     async def test_keeps_new_resume_id_after_attempt_fails_following_an_event(
@@ -432,7 +457,7 @@ class TestRunOnce:
         with patched_bridge() as sent:
             await stream.run_once()
 
-        assert sent["headers"]["Last-Event-ID"] == "84"
+        assert sent[-1].headers["Last-Event-ID"] == "84"
 
 
 async def _record(seen: list[bool], connected: bool) -> None:

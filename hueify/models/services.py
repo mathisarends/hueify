@@ -17,6 +17,7 @@ from hueify.models.base import (
     HueResource,
     IdentifyAction,
     MetadataUpdate,
+    Milliseconds,
     ResourceReference,
     ResourceType,
 )
@@ -263,7 +264,7 @@ class ButtonReport(HueModel):
 class ButtonState(HueModel):
     button_report: ButtonReport | None = None
     last_event: str | None = None
-    repeat_interval: int | None = Field(default=None, ge=0)
+    repeat_interval: Milliseconds | None = Field(default=None, ge=0)
     event_values: list[str] | None = None
 
 
@@ -274,7 +275,7 @@ class Button(OwnedResource):
 
 
 class ButtonConfiguration(HueRequest):
-    repeat_interval: int | None = Field(default=None, ge=0)
+    repeat_interval: Milliseconds | None = Field(default=None, ge=0)
 
 
 class ButtonUpdate(HueRequest):
@@ -296,7 +297,7 @@ class BellButton(OwnedResource):
 class Rotation(HueModel):
     direction: str | None = None
     steps: int | None = None
-    duration: int | None = None
+    duration: Milliseconds | None = None
 
 
 class RotaryReport(HueModel):
@@ -593,7 +594,7 @@ class SmartScene(HueResource):
     metadata: MetadataUpdate
     group: ResourceReference
     week_timeslots: list[SmartSceneDay] = Field(default_factory=list)
-    transition_duration: int | None = Field(default=None, ge=0)
+    transition_duration: Milliseconds | None = Field(default=None, ge=0)
     active_timeslot: SmartSceneActiveTimeslot | None = None
     state: str | None = None
 
@@ -609,7 +610,7 @@ class SmartSceneRecall(HueRequest):
 class SmartSceneUpdate(HueRequest):
     metadata: MetadataUpdate | None = None
     week_timeslots: list[SmartSceneDay] | None = None
-    transition_duration: int | None = Field(default=None, ge=0)
+    transition_duration: Milliseconds | None = Field(default=None, ge=0)
     recall: SmartSceneRecall | None = None
 
 

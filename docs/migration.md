@@ -2,9 +2,31 @@
 
 ## After `v0.11.0`
 
+### Stream timing, colors and model imports
+
+The numeric values keep their original units. The following updates apply to
+Python callers. Bridge payloads retain the CLIP v2 keys and millisecond values.
+
+| Before | After |
+| --- | --- |
+| `hue.start_stream(timeout=5)` | `hue.start_stream(timeout_seconds=5)` |
+| `hue.events.start(timeout=5)` or `hue.events.wait_connected(timeout=5)` | Pass `timeout_seconds=5` to either method |
+| `ReconnectPolicy(connect_timeout=10, read_timeout=90)` | `ReconnectPolicy(connect_timeout_seconds=10, read_timeout_seconds=90)` |
+| `RetryEvent.delay` and its constructor keyword `delay=` | `RetryEvent.delay_seconds` and `delay_seconds=` |
+| `set_rgb(id, 0, 128, 255)` on lights, rooms or zones | `set_rgb(id, red=0, green=128, blue=255)` |
+| `encode_frame(area, colors, sequence, space)` | `encode_frame(area, colors, sequence, color_space=space)` |
+| `from hueify.color import ColorXY` | `from hueify import ColorXY` |
+| `from hueify.http.schemas import HueApiError, HueApiResponse` | `from hueify import HueApiError, HueApiResponse` |
+
+The HTTP client setting `Hueify(timeout=...)` stays the same. Positional
+stream timeouts still work. For direct use of implementation modules,
+`StreamConnection.wait_connected` also takes `timeout_seconds`. Pass `port=`
+to `DtlsPskConnection.connect` and `epoch=`, `sequence=` and `plaintext=`
+to `RecordProtection.protect`.
+
 ### Entertainment constants
 
-Code that uses the package exports needs no changes. For direct imports from
+The package still exports the same constants. For direct imports from
 implementation modules, use the following replacements.
 
 | Previous import under `hueify.entertainment` | Replacement |

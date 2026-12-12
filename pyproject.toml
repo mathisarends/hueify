@@ -22,7 +22,11 @@ dev = [
     "pre-commit>=4.3.0",
     "pytest-cov>=7.1.0",
     "smelt-cli==0.24.0",
+    "house-policy",
 ]
+
+[tool.uv.sources]
+house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.24.0", subdirectory = "policies" }
 
 [build-system]
 requires = ["hatchling"]

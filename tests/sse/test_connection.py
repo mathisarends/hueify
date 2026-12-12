@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from hueify.sse.connection import ConnectionStatus, StreamConnection
+from hueify.sse import ConnectionStatus, StreamConnection
 
 
 class TestState:
@@ -90,12 +90,12 @@ class TestWaitConnected:
     async def test_returns_false_when_the_connection_never_opens(self) -> None:
         connection = StreamConnection()
 
-        assert await connection.wait_connected(timeout=0.01) is False
+        assert await connection.wait_connected(timeout_seconds=0.01) is False
 
     @pytest.mark.asyncio
     async def test_returns_true_once_the_connection_opens(self) -> None:
         connection = StreamConnection()
-        waiting = asyncio.create_task(connection.wait_connected(timeout=1))
+        waiting = asyncio.create_task(connection.wait_connected(timeout_seconds=1))
         await asyncio.sleep(0)
 
         await connection.opened()
@@ -108,7 +108,7 @@ class TestWaitConnected:
         await connection.opened()
         await connection.closed()
 
-        assert await connection.wait_connected(timeout=0.01) is False
+        assert await connection.wait_connected(timeout_seconds=0.01) is False
 
 
 async def _record(seen: list[ConnectionStatus], status: ConnectionStatus) -> None:

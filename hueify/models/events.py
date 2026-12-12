@@ -11,6 +11,7 @@ from hueify.models.base import (
     HueModel,
     HueResource,
     MetadataUpdate,
+    Milliseconds,
     ResourceReference,
     ResourceType,
     resource_discriminator,
@@ -385,7 +386,7 @@ class SmartSceneEvent(HueEvent):
     metadata: MetadataUpdate | None = None
     group: ResourceReference | None = None
     week_timeslots: list[SmartSceneDay] | None = None
-    transition_duration: int | None = Field(default=None, ge=0)
+    transition_duration: Milliseconds | None = Field(default=None, ge=0)
     active_timeslot: SmartSceneActiveTimeslot | None = None
     state: str | None = None
 

@@ -5,20 +5,51 @@ import pytest
 from pydantic import ValidationError
 
 from hueify.models import (
+    ButtonConfiguration,
+    DynamicsState,
     GroupedLight,
     HueApiResponse,
     HueEvent,
     HueEventMessage,
+    HueModel,
     Light,
     LightEvent,
     ResourceType,
     Room,
     RoomEvent,
+    Rotation,
     Scene,
     SceneEvent,
+    SignalingUpdate,
+    SmartSceneUpdate,
+    TimedEffectsState,
     Zone,
     ZoneEvent,
 )
+
+
+@pytest.mark.parametrize(
+    "model, payload",
+    [
+        (ButtonConfiguration, {"repeat_interval": 250}),
+        (DynamicsState, {"duration": 1200}),
+        (Rotation, {"duration": 50}),
+        (SignalingUpdate, {"signal": "on_off", "duration": 5000}),
+        (SmartSceneUpdate, {"transition_duration": 60000}),
+        (TimedEffectsState, {"duration": 0}),
+    ],
+)
+def test_millisecond_fields_keep_clip_names_and_values(
+    model: type[HueModel], payload: dict[str, int | str]
+) -> None:
+    value = model.model_validate(payload)
+    assert value.model_dump(mode="json", exclude_unset=True) == payload
+
+
+@pytest.mark.parametrize("duration_ms", [-1, 21_600_001])
+def test_timed_effects_reject_durations_outside_bridge_limits(duration_ms: int) -> None:
+    with pytest.raises(ValidationError, match="duration"):
+        TimedEffectsState(duration=duration_ms)
 
 
 def test_light_response_is_typed_and_preserves_new_hue_fields() -> None:

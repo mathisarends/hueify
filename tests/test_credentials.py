@@ -121,10 +121,19 @@ class TestHueClientKeyValidation:
 
 
 class TestCredentialSources:
-    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    @pytest.mark.parametrize(
+        "source, expected_client_key",
+        [("environment", None), ("dotenv", VALID_CLIENT_KEY)],
+    )
     @pytest.mark.parametrize("explicit_ip", [True, False])
     def test_partial_sources_are_merged_before_validation(
-        self, source, explicit_ip, without_stored_credentials, monkeypatch, tmp_path
+        self,
+        source,
+        expected_client_key,
+        explicit_ip,
+        without_stored_credentials,
+        monkeypatch,
+        tmp_path,
     ):
         name, value = (
             ("HUE_APP_KEY", VALID_APP_KEY)
@@ -144,8 +153,7 @@ class TestCredentialSources:
         )
         assert credentials.hue_bridge_ip == VALID_IP
         assert credentials.hue_app_key == VALID_APP_KEY
-        if source == "dotenv":
-            assert credentials.hue_client_key == VALID_CLIENT_KEY
+        assert credentials.hue_client_key == expected_client_key
 
     def test_explicit_values_override_invalid_stored_values(
         self, without_stored_credentials, monkeypatch
