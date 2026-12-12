@@ -2,8 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 from math import isfinite
 
-from hueify.color import hex_to_rgb, kelvin_to_mirek, rgb_to_xy
-from hueify.models import (
+from hueify.clip.models import (
     AlertState,
     ColorState,
     ColorTemperatureDelta,
@@ -19,6 +18,7 @@ from hueify.models import (
     ResourceIdentifier,
     SignalingUpdate,
 )
+from hueify.color import hex_to_rgb, kelvin_to_mirek, rgb_to_xy
 from hueify.resources.base import ResourceId
 
 type Transition = float | timedelta

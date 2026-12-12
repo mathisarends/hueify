@@ -1,9 +1,57 @@
+from hueify.client import Hue
+from hueify.clip import (
+    ColorXY,
+    ConnectionStatus,
+    DeviceUpdate,
+    EffectsV2Update,
+    EnabledUpdate,
+    EntertainmentChannel,
+    EntertainmentConfiguration,
+    EntertainmentPosition,
+    EventStream,
+    GradientUpdate,
+    GroupCreate,
+    GroupedLight,
+    GroupUpdate,
+    HueApiError,
+    HueApiResponse,
+    HueModel,
+    HueRequest,
+    HueResource,
+    LightUpdate,
+    Motion,
+    MotionEvent,
+    MotionUpdate,
+    ReconnectPolicy,
+    ResourceReference,
+    ResourceType,
+    ResourceUpdate,
+    RetryEvent,
+    SceneCreate,
+    SceneRecallRequest,
+    SceneUpdate,
+    SignalingUpdate,
+    SmartSceneCreate,
+    SmartSceneDay,
+    SmartSceneStartTime,
+    SmartSceneTime,
+    SmartSceneTimeslot,
+    SmartSceneUpdate,
+    StreamEvent,
+    StreamingStatus,
+    Temperature,
+)
+from hueify.color import Color
+from hueify.devices import Device
 from hueify.entertainment import (
     EntertainmentNamespace,
     EntertainmentStream,
     Frame,
     FrameSource,
     Tick,
+)
+from hueify.entertainment.area import (  # smelt: ignore[VIS011] -- The facade would close an import cycle until the endpoint rewrite.
+    EntertainmentArea,
 )
 from hueify.errors import (
     AmbiguousResourceError,
@@ -22,43 +70,15 @@ from hueify.errors import (
     StreamAuthenticationError,
     UnsupportedCapabilityError,
 )
+from hueify.groups import Room, Zone
 from hueify.hueify import Hueify
-from hueify.models import (
-    ColorXY,
-    DeviceUpdate,
-    EffectsV2Update,
-    EnabledUpdate,
-    EntertainmentChannel,
-    EntertainmentConfiguration,
-    EntertainmentPosition,
-    GradientUpdate,
-    GroupCreate,
-    GroupedLight,
-    GroupUpdate,
-    HueApiError,
-    HueApiResponse,
-    HueModel,
-    HueRequest,
-    HueResource,
-    LightUpdate,
-    Motion,
-    MotionEvent,
-    MotionUpdate,
-    ResourceReference,
-    ResourceType,
-    ResourceUpdate,
-    SceneCreate,
-    SceneRecallRequest,
-    SceneUpdate,
-    SignalingUpdate,
-    SmartSceneCreate,
-    SmartSceneDay,
-    SmartSceneStartTime,
-    SmartSceneTime,
-    SmartSceneTimeslot,
-    SmartSceneUpdate,
-    StreamingStatus,
-    Temperature,
+from hueify.lights import (
+    GroupState,
+    Light,
+    LightCapabilities,
+    LightControl,
+    Lights,
+    LightState,
 )
 from hueify.resources import (
     DeviceNamespace,
@@ -77,28 +97,8 @@ from hueify.resources import (
     UpdateNamespace,
     ZoneNamespace,
 )
-from hueify.retry import RetryEvent, StreamEvent
-from hueify.sdk import (
-    Button,
-    Color,
-    Device,
-    EntertainmentArea,
-    GroupState,
-    Hue,
-    Light,
-    LightCapabilities,
-    LightControl,
-    LightLevelSensor,
-    Lights,
-    LightState,
-    MotionSensor,
-    Room,
-    Scene,
-    SmartScene,
-    TemperatureSensor,
-    Zone,
-)
-from hueify.sse import ConnectionStatus, EventStream, ReconnectPolicy
+from hueify.scenes import Scene, SmartScene
+from hueify.sensors import Button, LightLevelSensor, MotionSensor, TemperatureSensor
 
 __all__ = [
     "AmbiguousResourceError",

@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING, Self
 
 import httpx2
 
-from hueify.color import Color
+from hueify.clip import (
+    EntertainmentChannel,
+    EntertainmentConfiguration,
+    StreamingStatus,
+)
+from hueify.clip.events import HandshakePhase, RetryEmitter, RetryEvent
+from hueify.color import ColorLike
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment.protocol import Frame
 from hueify.entertainment.source import Renderer, Tick, as_renderer
@@ -21,13 +27,7 @@ from hueify.errors import (
     MissingCredentialsError,
     MissingDependencyError,
 )
-from hueify.models import (
-    EntertainmentChannel,
-    EntertainmentConfiguration,
-    StreamingStatus,
-)
 from hueify.resources import ResourceId
-from hueify.retry import HandshakePhase, RetryEmitter, RetryEvent
 
 if TYPE_CHECKING:
     from hueify.entertainment.dtls import DtlsPskConnection
@@ -132,11 +132,11 @@ class EntertainmentStream:
         )
 
     def set(
-        self, channel_id: int, color: Color, *, brightness_fraction: float = 1.0
+        self, channel_id: int, color: ColorLike, *, brightness_fraction: float = 1.0
     ) -> None:
         self.frame.set(channel_id, color, brightness_fraction=brightness_fraction)
 
-    def set_all(self, color: Color, *, brightness_fraction: float = 1.0) -> None:
+    def set_all(self, color: ColorLike, *, brightness_fraction: float = 1.0) -> None:
         self.frame.set_all(color, brightness_fraction=brightness_fraction)
 
     async def open(self) -> Self:

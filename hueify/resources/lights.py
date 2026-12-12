@@ -1,9 +1,8 @@
 from collections.abc import Sequence
 from typing import Literal
 
-from hueify.color import kelvin_to_mirek
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.models import (
     ColorState,
     ColorTemperatureState,
     ColorXY,
@@ -20,6 +19,7 @@ from hueify.models import (
     ResourceIdentifier,
     TimedEffectsState,
 )
+from hueify.color import kelvin_to_mirek
 from hueify.resources.base import ResourceId, UpdateNamespace
 from hueify.resources.controls import (
     LightCommands,

@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from hueify.errors import ResourceNotFoundError
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.models import (
     Group,
     GroupCreate,
     GroupedLight,
@@ -17,6 +16,7 @@ from hueify.models import (
     Scene,
     Zone,
 )
+from hueify.errors import ResourceNotFoundError
 from hueify.resources.base import ResourceId, UpdateNamespace
 from hueify.resources.controls import LightCommands, Transition
 from hueify.resources.grouped_lights import GroupedLightNamespace

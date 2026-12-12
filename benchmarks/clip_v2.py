@@ -13,10 +13,10 @@ import httpx2
 from pydantic import TypeAdapter
 
 from hueify import LightNamespace, RawNamespace, ResourceRegistry
+from hueify.clip import HttpClient
+from hueify.clip.events import EventBus
+from hueify.clip.models import HueApiResponse, Light, LightEvent, LightUpdate
 from hueify.credentials import HueBridgeCredentials
-from hueify.http import HttpClient
-from hueify.models import HueApiResponse, Light, LightEvent, LightUpdate
-from hueify.sse import EventBus
 
 RESOURCE_ID = UUID("00000000-0000-0000-0000-000000000001")
 SAMPLES = 5

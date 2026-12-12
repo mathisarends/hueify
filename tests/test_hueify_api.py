@@ -19,7 +19,7 @@ from hueify import (
     StreamEvent,
     ZoneNamespace,
 )
-from hueify.models import LightEvent, ResourceType
+from hueify.clip.models import LightEvent, ResourceType
 
 VALID_IP = "192.168.1.100"
 VALID_APP_KEY = "a" * 40

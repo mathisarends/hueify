@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 if TYPE_CHECKING:
-    from hueify.models import HueApiError
+    from hueify.clip import HueApiError
 
 
 class HueError(Exception):

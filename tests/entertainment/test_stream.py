@@ -18,6 +18,13 @@ from hueify import (
     RetryEvent,
     StreamEvent,
 )
+from hueify.clip.models import (
+    EntertainmentConfiguration,
+    HueApiError,
+    HueApiResponse,
+    ResourceIdentifier,
+    StreamingStatus,
+)
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment import (
     MAX_RATE,
@@ -28,13 +35,6 @@ from hueify.entertainment import (
 from hueify.entertainment import stream as stream_module
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
-from hueify.models import (
-    EntertainmentConfiguration,
-    HueApiError,
-    HueApiResponse,
-    ResourceIdentifier,
-    StreamingStatus,
-)
 
 from .bridge import APP_KEY, CLIENT_KEY, FakeBridge
 

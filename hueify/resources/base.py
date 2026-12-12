@@ -7,9 +7,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, TypeAdapter
 
+from hueify.clip import HttpClient
+from hueify.clip.models import HueApiResponse, HueModel, HueResource, ResourceIdentifier
 from hueify.errors import AmbiguousResourceError, ResourceNotFoundError
-from hueify.http import HttpClient
-from hueify.models import HueApiResponse, HueModel, HueResource, ResourceIdentifier
 
 type ResourceId = str | UUID
 

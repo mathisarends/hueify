@@ -5,11 +5,22 @@ from typing import Self, cast, overload
 
 import httpx2
 
-from hueify import models as m
+from hueify.clip import HttpClient, RawClient
+from hueify.clip import models as m
+from hueify.clip.events import (
+    DEFAULT_EVENT_QUEUE_SIZE,
+    ConnectionHandler,
+    EventHandler,
+    EventResourceType,
+    EventStream,
+    ReconnectPolicy,
+    RetryHandler,
+    RetrySubscriptions,
+    StreamEvent,
+)
+from hueify.clip.models import HueEvent
 from hueify.credentials import load_credentials
 from hueify.entertainment import EntertainmentNamespace
-from hueify.http import HttpClient, RawClient
-from hueify.models import HueEvent
 from hueify.resources import (
     BehaviorInstanceNamespace,
     DeviceNamespace,
@@ -27,15 +38,6 @@ from hueify.resources import (
     SmartSceneNamespace,
     ZigbeeDeviceDiscoveryNamespace,
     ZoneNamespace,
-)
-from hueify.retry import RetryHandler, RetrySubscriptions, StreamEvent
-from hueify.sse import (
-    DEFAULT_EVENT_QUEUE_SIZE,
-    ConnectionHandler,
-    EventHandler,
-    EventResourceType,
-    EventStream,
-    ReconnectPolicy,
 )
 
 

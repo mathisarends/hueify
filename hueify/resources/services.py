@@ -1,7 +1,7 @@
 """Typed namespaces for CLIP v2 device and sensor services."""
 
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.models import (
     BehaviorInstance,
     BehaviorInstanceUpdate,
     Device,

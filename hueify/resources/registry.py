@@ -6,8 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, RootModel, TypeAdapter
 
-from hueify import models as m
-from hueify.http import HttpClient
+from hueify.clip import HttpClient
+from hueify.clip import models as m
 from hueify.resources.base import ResourceId, ResourceNamespace, UpdateNamespace
 from hueify.resources.services import EnabledNamespace
 

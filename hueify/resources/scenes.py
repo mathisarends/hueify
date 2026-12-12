@@ -1,7 +1,7 @@
 from uuid import UUID
 
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.models import (
     DimmingState,
     HueApiResponse,
     ResourceIdentifier,

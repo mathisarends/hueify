@@ -4,15 +4,15 @@ from uuid import UUID
 import pytest
 
 from hueify import EntertainmentNamespace, EntertainmentStream, MissingCredentialsError
-from hueify.credentials import HueBridgeCredentials
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.models import (
     EntertainmentConfiguration,
     HueApiResponse,
     ResourceIdentifier,
     ResourceType,
     StreamingStatus,
 )
+from hueify.credentials import HueBridgeCredentials
 
 AREA_ID = UUID(int=1)
 CLIENT_KEY = "0123456789abcdef0123456789abcdef"

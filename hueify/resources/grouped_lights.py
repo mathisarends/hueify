@@ -1,5 +1,10 @@
-from hueify.http import HttpClient
-from hueify.models import GroupedLight, HueApiResponse, LightUpdate, ResourceIdentifier
+from hueify.clip import HttpClient
+from hueify.clip.models import (
+    GroupedLight,
+    HueApiResponse,
+    LightUpdate,
+    ResourceIdentifier,
+)
 from hueify.resources.base import ResourceId, UpdateNamespace
 from hueify.resources.controls import LightCommands
 

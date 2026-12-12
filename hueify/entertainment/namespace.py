@@ -1,7 +1,6 @@
-from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment.stream import DEFAULT_RATE, EntertainmentStream
-from hueify.http import HttpClient
-from hueify.models import (
+from hueify.clip import HttpClient
+from hueify.clip.events import RetryEmitter
+from hueify.clip.models import (
     EntertainmentConfiguration,
     EntertainmentConfigurationUpdate,
     HueApiResponse,
@@ -9,8 +8,9 @@ from hueify.models import (
     ResourceType,
     StreamAction,
 )
+from hueify.credentials import HueBridgeCredentials
+from hueify.entertainment.stream import DEFAULT_RATE, EntertainmentStream
 from hueify.resources import ResourceId, UpdateNamespace
-from hueify.retry import RetryEmitter
 
 
 class EntertainmentNamespace(
