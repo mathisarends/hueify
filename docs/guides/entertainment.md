@@ -1,0 +1,112 @@
+# Entertainment streaming
+
+A normal command is an HTTPS request the bridge queues, which is too slow for music, games
+or video. An entertainment area takes another path: Hueify sends colors over encrypted UDP
+(DTLS), and the bridge passes them to the lamps about 25 times per second.
+
+## Before you start
+
+1. Install the extra: `pip install "hueify[entertainment]"`
+2. Set `HUE_CLIENT_KEY`, which the [setup](setup.md#get-your-keys) prints.
+3. Create an entertainment area in the Hue app. It stores where your lamps are.
+
+Finding and inspecting areas works without the extra:
+
+```python
+area = await hue.entertainment.find_by_name("TV")
+
+[(channel.channel_id, channel.position.x) for channel in area.channels]
+await hue.entertainment.is_streaming(area.id)
+```
+
+## Send colors
+
+Opening a stream takes over the area, and leaving the block gives it back:
+
+```python
+async with hue.entertainment.stream(area) as stream:
+    stream.set_all("#ff8800")
+    await asyncio.sleep(2)
+    stream.set(channel_id=0, color="blue", brightness_fraction=0.4)
+    await asyncio.sleep(2)
+```
+
+`set` and `set_all` don't send anything themselves. They change the next frame, and a
+separate loop sends the current frame 50 times per second. So you can write colors whenever
+they are ready. If nothing new arrives, the last frame is repeated, which also keeps the
+area alive.
+
+Brightness is `brightness_fraction` from 0 to 1 here, not percent as in the light commands.
+
+## Let a source paint the frames
+
+For animations, give `run` an object with a `render` method or a plain function. It paints
+every frame right before it is sent:
+
+```python
+import math
+
+from hueify.entertainment import Frame, Tick
+
+
+class Pulse:
+    def render(self, frame: Frame, tick: Tick) -> None:
+        frame.set_all("#ffffff", brightness_fraction=abs(math.sin(tick.elapsed)))
+
+
+async with hue.entertainment.stream(area) as stream:
+    await stream.run(Pulse())
+```
+
+- `render` runs on the sending clock, so it must not block or await.
+- A source that needs a connection or audio device reads it in its own background task.
+  `render` then uses the latest state.
+- `run` returns when the stream stops and raises whatever stopped it, including errors from
+  your source.
+- `set_all` still works while a source runs, until the source paints over it.
+
+A source manages its own lifetime:
+
+```python
+async with SpotifySource(...) as source, hue.entertainment.stream(area) as stream:
+    await stream.run(source)
+```
+
+## Limits
+
+| Limit | Detail |
+| --- | --- |
+| One app at a time | Opening fails while another app owns the area |
+| About 25 updates per second | Sending faster than the default `rate` of 50 gains nothing; the maximum is 60 |
+| 20 channels | The protocol maximum per area |
+| No normal commands | Lamps in a streaming area ignore light commands until the stream ends |
+
+## Notice when a stream stops
+
+If the bridge drops the stream or a source fails, the reason is in `stream.error`, and
+`await stream.wait_closed()` raises it. `stream.stats` reports sent frames, late frames and
+the rate. Both stay available after closing.
+
+When another app takes over the area, the UDP connection doesn't show it. Subscribe to
+[events](events.md) to notice:
+
+```python
+from hueify.models import EntertainmentConfigurationEvent, ResourceType
+
+
+@hue.on(ResourceType.ENTERTAINMENT_CONFIGURATION)
+async def on_area(event: EntertainmentConfigurationEvent) -> None:
+    if event.is_streaming is False:  # None means the event says nothing about it
+        print("The bridge stopped listening to us.")
+```
+
+## Close and reopen
+
+Closing asks the bridge to release the area. If that fails, `close()` or leaving the block
+raises the error. Keep the `Hueify` client open and retry with `await stream.close()`; once
+the area is released, further calls do nothing.
+
+After a failure, `await stream.open()` releases the old session and starts a new one with
+fresh statistics.
+
+Runnable script: [entertainment_stream.py](../../examples/entertainment_stream.py).
