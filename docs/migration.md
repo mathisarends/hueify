@@ -88,7 +88,7 @@ payload = await hue.raw.put(f"light/{desk.id}", {"future_setting": None})
   [`hue.events`](guides/events.md). Use `await hue.events.start(timeout_seconds=5)`
   to wait for a connection and `await hue.events.stop()` to pause. Closing `Hue` is final.
 - Replace `StreamEvent.RETRY` subscriptions and connection callbacks with loops over
-  `hue.events.watch_retries()` and `hue.events.watch_connection()`, available after `0.12.0`.
+  `hue.events.watch_retries()` and `hue.events.watch_connection()`, available from `0.13.0`.
   Rename `delay`, `connect_timeout` and `read_timeout` with the suffix `_seconds`.
 - Find an area with `area = await hue.entertainment.by_name("TV")`. Check
   `(await area.read()).is_streaming` and use [`async with area.stream(rate=30)`](guides/entertainment.md)

@@ -7,6 +7,8 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-13
+
 ### Breaking
 
 `watch()` is now the only way to receive events. Callback registration is gone.

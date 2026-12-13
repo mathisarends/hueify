@@ -13,10 +13,12 @@ find a resource once, read its state and react to changes.
 Install Hueify on Python 3.13 or later.
 
 ```bash
-python -m pip install "hueify>=0.12.0"
+python -m pip install "hueify>=0.13.0"
 ```
 
-Upgrading from 0.11.0? Keep your keys and follow the
+Upgrading from 0.12.0? Keep your keys and follow the
+[changelog](https://github.com/mathisarends/hueify/blob/main/CHANGELOG.md#0130---2026-12-13).
+From 0.11.0 or older, start with the
 [migration guide](https://github.com/mathisarends/hueify/blob/main/docs/migration.md).
 For a new bridge, run setup once.
 
