@@ -20,6 +20,8 @@ the entries under a version and date and start a new Unreleased section.
   `initial_backoff=0` used to end the stream after 1,024 failures. Pass a short
   delay such as `0.1` instead.
 - An event ID that HTTP cannot carry no longer blocks every reconnect.
+- A stalled `on_retry` handler no longer collects one task per retry. Each handler
+  gets its retries in order, and the oldest are dropped if it falls 16 behind.
 
 ## 0.12.0 - 2026-12-12
 

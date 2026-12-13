@@ -1,11 +1,14 @@
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
 logger = logging.getLogger(__name__)
+
+_MAX_PENDING = 16
 
 type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
 
@@ -32,38 +35,67 @@ class RetryEvent:
 type RetryHandler = Callable[[RetryEvent], Awaitable[None]]
 
 
+@dataclass(slots=True, eq=False)
+class _Observer:
+    """One handler and the retries it has yet to see. A full backlog drops the oldest."""
+
+    handler: RetryHandler
+    pending: deque[RetryEvent] = field(
+        default_factory=lambda: deque(maxlen=_MAX_PENDING)
+    )
+    notifying: bool = False
+
+
 class RetrySubscriptions:
-    """Schedule observers independently of SSE backoff and DTLS retransmissions."""
+    """Notify observers without delaying SSE backoff or DTLS retransmissions.
+
+    Each observer has at most one running task, so it sees its retries in order
+    and a stalled one holds on to a bounded number of them.
+    """
 
     def __init__(self) -> None:
-        self._handlers: list[RetryHandler] = []
+        self._observers: list[_Observer] = []
         self._tasks: set[asyncio.Task[None]] = set()
 
     def subscribe(self, handler: RetryHandler) -> RetryHandler:
-        self._handlers.append(handler)
+        self._observers.append(_Observer(handler))
         return handler
 
     def unsubscribe(self, handler: RetryHandler) -> None:
-        if handler in self._handlers:
-            self._handlers.remove(handler)
+        """Drop the handler and its backlog. A running call may still finish."""
+        for observer in self._observers:
+            if observer.handler == handler:
+                self._observers.remove(observer)
+                observer.pending.clear()
+                return
 
     def emit(self, event: RetryEvent) -> None:
-        for handler in tuple(self._handlers):
-            task = asyncio.create_task(self._notify(handler, event))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+        for observer in self._observers:
+            observer.pending.append(event)
+            if not observer.notifying:
+                observer.notifying = True
+                task = asyncio.create_task(self._notify(observer))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
 
     async def close(self) -> None:
-        self._handlers.clear()
+        for observer in self._observers:
+            observer.pending.clear()
+        self._observers.clear()
         pending = self._tasks.difference((asyncio.current_task(),))
         for task in pending:
             task.cancel()
         if pending:
             await asyncio.wait(pending)
 
-    async def _notify(self, handler: RetryHandler, event: RetryEvent) -> None:
+    async def _notify(self, observer: _Observer) -> None:
         try:
-            await handler(event)
-        except Exception:
-            # Observer failures must not interrupt the next connection attempt.
-            logger.exception("Retry handler failed for %s", event)
+            while observer.pending:
+                event = observer.pending.popleft()
+                try:
+                    await observer.handler(event)
+                except Exception:
+                    # A failed call must not keep the observer from later retries.
+                    logger.exception("Retry handler failed for %s", event)
+        finally:
+            observer.notifying = False
