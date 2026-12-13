@@ -64,6 +64,7 @@ async with area.stream() as stream:
   `render` then uses the latest state.
 - `run` returns when the stream stops and raises whatever stopped it, including errors from
   your source.
+- One source paints at a time. Cancel its `run` before you start the next one.
 - `set_all` still works while a source runs, until the source paints over it.
 
 A source manages its own lifetime:
@@ -84,9 +85,10 @@ async with SpotifySource(...) as source, area.stream() as stream:
 
 ## Notice when a stream stops
 
-If the bridge drops the stream or a source fails, the reason is in `stream.error`, and
-`await stream.wait_closed()` raises it. `stream.stats` reports sent frames, late frames and
-the rate. Both stay available after closing.
+If the bridge drops the stream or a source fails, the next `set` or `set_all` raises an
+`EntertainmentError`. During a pause between colors, `await stream.wait_closed()` raises the
+reason as soon as it happens. It is also in `stream.error`, and `stream.stats` reports sent
+frames, late frames and the rate. Both stay available after closing.
 
 When another app takes over the area, the UDP connection doesn't show it. Subscribe to
 [events](events.md) to notice:
