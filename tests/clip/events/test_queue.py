@@ -175,11 +175,14 @@ async def test_callbacks_can_request_shutdown_without_waiting_on_themselves(call
     requested = asyncio.Event()
 
     async def stop():
-        if callback == "child":
-            await asyncio.create_task(client.stop())
-        else:
-            await client.stop()
-        requested.set()
+        try:
+            if callback == "child":
+                await asyncio.create_task(client.stop())
+            else:
+                await client.stop()
+        finally:
+            # The stop may cancel the handler at its next await.
+            requested.set()
 
     @client.on("light")
     async def on_event(changed):
@@ -355,7 +358,8 @@ async def test_cancelling_a_stop_waiter_does_not_cancel_shared_cleanup():
                 waiter.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await waiter
-                assert client.running
+                assert not client.running
+                assert not cleaned.is_set()
                 release.set()
                 await client.stop()
             assert cleaned.is_set()

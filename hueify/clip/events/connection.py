@@ -28,6 +28,7 @@ class StreamConnection:
         self, *, before_open_notify: Callable[[], Awaitable[None]] | None = None
     ) -> None:
         self._connected = False
+        self._announced = False
         self._since = _now()
         self._last_event_at: datetime | None = None
         self._handlers: list[ConnectionHandler] = []
@@ -84,33 +85,34 @@ class StreamConnection:
         self._open_or_finished.clear()
 
     def finish(self) -> None:
-        """Release waiters when no further connection attempt is possible."""
+        """Release waiters when this run opens no further connection."""
+        self._set(connected=False)
         self._open_or_finished.set()
 
     async def opened(self) -> None:
-        await self._transition(connected=True)
+        self._set(connected=True)
+        self._open_or_finished.set()
+        # Expose the transport first, so queued handlers waiting for a
+        # connection can finish before the recovery callbacks resync state.
+        if self._before_open_notify is not None:
+            await self._before_open_notify()
+        await self._announce()
 
     async def closed(self) -> None:
-        await self._transition(connected=False)
+        self._set(connected=False)
+        await self._announce()
 
-    async def _transition(self, *, connected: bool) -> None:
-        if self._connected == connected:
-            return
-
-        self._connected = connected
-        self._since = _now()
-        if connected:
-            self._open_or_finished.set()
-            # Expose the transport first, so queued handlers waiting for a
-            # connection can finish before the recovery callbacks resync state.
-            if self._before_open_notify is not None:
-                await self._before_open_notify()
-        else:
+    def _set(self, *, connected: bool) -> None:
+        if self._connected != connected:
+            self._connected = connected
+            self._since = _now()
             self._open_or_finished.clear()
 
-        await self._notify()
-
-    async def _notify(self) -> None:
+    async def _announce(self) -> None:
+        """Tell the handlers, unless they already know the current state."""
+        if self._announced == self._connected:
+            return
+        self._announced = self._connected
         status = self.status
         with self._callbacks.enter():
             results = await asyncio.gather(

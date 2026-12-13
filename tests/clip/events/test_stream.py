@@ -3,6 +3,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import dataclass
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -90,6 +91,27 @@ def make_light_event() -> LightEvent:
 
 async def never_returns() -> None:
     await asyncio.Event().wait()
+
+
+@dataclass(slots=True)
+class OneLightBridge:
+    """Sends one light event on every connection and then keeps it open."""
+
+    connections: int = 0
+
+    def events(self) -> EventStream:
+        return make_events(transport=httpx2.MockTransport(self._respond))
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        self.connections += 1
+        return httpx2.Response(
+            200, headers={"Content-Type": "text/event-stream"}, content=self._body()
+        )
+
+    async def _body(self) -> AsyncIterator[bytes]:
+        event = make_light_event().model_dump(mode="json")
+        yield f"data: {json.dumps([{'data': [event]}])}\n\n".encode()
+        await never_returns()
 
 
 class TestConnectionAccessors:
@@ -758,7 +780,6 @@ class TestGivingUp:
             events._stream, "run_once", new=AsyncMock(side_effect=error)
         ) as run_once:
             await events.start()
-            await asyncio.wait_for(asyncio.shield(events._task), timeout=1)
 
             assert events.running is False
             assert events.last_error is error
@@ -772,9 +793,209 @@ class TestGivingUp:
 
         with patch.object(events._stream, "run_once", new=AsyncMock(side_effect=error)):
             await events.start()
-            await asyncio.wait_for(asyncio.shield(events._task), timeout=1)
 
             assert events.running is False
             assert events.last_error is error
             assert events.connected is False
             await events.stop()
+
+
+class TestStopping:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stop", ["stop", "close"])
+    async def test_a_disconnect_observer_can_wait_for_handler_cleanup(
+        self, stop: str
+    ) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+        entered, cleaned = asyncio.Event(), asyncio.Event()
+        observed = asyncio.Event()
+
+        @events.on("light")
+        async def consume(event: LightEvent) -> None:
+            entered.set()
+            try:
+                await never_returns()
+            finally:
+                cleaned.set()
+
+        @events.on_connection_change
+        async def observe(status: ConnectionStatus) -> None:
+            if not status.connected:
+                await cleaned.wait()
+                observed.set()
+
+        async with asyncio.timeout(2):
+            await events.start()
+            await entered.wait()
+            await getattr(events, stop)()
+
+        assert observed.is_set()
+        assert not events.running
+
+    @pytest.mark.asyncio
+    async def test_handler_cleanup_can_wait_for_the_disconnect_observer(self) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+        entered, disconnected = asyncio.Event(), asyncio.Event()
+        order: list[str] = []
+
+        @events.on("light")
+        async def consume(event: LightEvent) -> None:
+            entered.set()
+            try:
+                await never_returns()
+            finally:
+                await disconnected.wait()
+                order.append("cleaned")
+
+        @events.on_connection_change
+        async def observe(status: ConnectionStatus) -> None:
+            if not status.connected:
+                order.append("disconnected")
+                disconnected.set()
+
+        async with asyncio.timeout(2):
+            await events.start()
+            await entered.wait()
+            await events.stop()
+
+        assert order == ["disconnected", "cleaned"]
+
+    @pytest.mark.asyncio
+    async def test_a_disconnect_observer_that_never_returns_is_cancelled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(stream, "DISCONNECT_GRACE_SECONDS", 0.01)
+        bridge = OneLightBridge()
+        events = bridge.events()
+        cancelled = asyncio.Event()
+
+        @events.on_connection_change
+        async def observe(status: ConnectionStatus) -> None:
+            if not status.connected:
+                try:
+                    await never_returns()
+                finally:
+                    cancelled.set()
+
+        async with asyncio.timeout(1):
+            await events.start(timeout_seconds=1)
+            await events.stop()
+
+        assert cancelled.is_set()
+
+
+class TestRestarting:
+    @pytest.mark.asyncio
+    async def test_starts_during_cleanup_share_one_new_run_behind_it(self) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+        entered, cleaning = asyncio.Event(), asyncio.Event()
+        release, cleaned = asyncio.Event(), asyncio.Event()
+
+        @events.on("light")
+        async def consume(event: LightEvent) -> None:
+            entered.set()
+            try:
+                await never_returns()
+            finally:
+                cleaning.set()
+                await release.wait()
+                cleaned.set()
+
+        async with asyncio.timeout(2), managed_stream(events):
+            await events.start()
+            await entered.wait()
+            stopping = asyncio.create_task(events.stop())
+            await cleaning.wait()
+            assert not events.connected
+            restarts = asyncio.gather(
+                events.start(timeout_seconds=1), events.start(timeout_seconds=1)
+            )
+            await asyncio.sleep(0)
+            assert bridge.connections == 1
+            release.set()
+            await asyncio.gather(stopping, restarts)
+
+            assert events.connected
+            assert cleaned.is_set()
+            assert bridge.connections == 2
+
+    @pytest.mark.asyncio
+    async def test_a_stopped_restart_still_waits_for_the_first_cleanup(self) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+        entered, cleaning = asyncio.Event(), asyncio.Event()
+        release = asyncio.Event()
+
+        @events.on("light")
+        async def consume(event: LightEvent) -> None:
+            entered.set()
+            try:
+                await never_returns()
+            finally:
+                cleaning.set()
+                await release.wait()
+
+        async with asyncio.timeout(2), managed_stream(events):
+            await events.start()
+            await entered.wait()
+            first = asyncio.create_task(events.stop())
+            await cleaning.wait()
+            await events.start()
+            waiting = asyncio.create_task(events.wait_connected())
+            await asyncio.sleep(0)
+            second = asyncio.create_task(events.stop())
+            assert await waiting is False
+            assert not first.done()
+            assert not second.done()
+            release.set()
+            await asyncio.gather(first, second)
+            assert bridge.connections == 1
+
+    @pytest.mark.asyncio
+    async def test_a_watcher_during_cleanup_follows_the_new_run(self) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+        entered, cleaning = asyncio.Event(), asyncio.Event()
+        release = asyncio.Event()
+
+        @events.on("light")
+        async def consume(event: LightEvent) -> None:
+            if not entered.is_set():
+                entered.set()
+                try:
+                    await never_returns()
+                finally:
+                    cleaning.set()
+                    await release.wait()
+
+        async with (
+            asyncio.timeout(2),
+            managed_stream(events),
+            aclosing(events.watch("light", LightEvent)) as lights,
+        ):
+            await events.start()
+            await entered.wait()
+            stopping = asyncio.create_task(events.stop())
+            await cleaning.wait()
+            change = asyncio.create_task(anext(lights))
+            await asyncio.sleep(0)
+            release.set()
+            await stopping
+            assert (await change).id == make_light_event().id
+            assert bridge.connections == 2
+
+    def test_a_client_can_start_again_in_another_event_loop(self) -> None:
+        bridge = OneLightBridge()
+        events = bridge.events()
+
+        async def connect_without_stopping() -> None:
+            await events.start(timeout_seconds=1)
+
+        asyncio.run(connect_without_stopping())
+        assert not events.running
+        asyncio.run(connect_without_stopping())
+
+        assert bridge.connections == 2

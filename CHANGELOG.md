@@ -22,6 +22,10 @@ the entries under a version and date and start a new Unreleased section.
 - An event ID that HTTP cannot carry no longer blocks every reconnect.
 - A stalled `on_retry` handler no longer collects one task per retry. Each handler
   gets its retries in order, and the oldest are dropped if it falls 16 behind.
+- `stop()` and `close()` no longer hang when a connection handler waits for an event
+  handler to clean up. Connection handlers have five seconds to return.
+- `start()` and `watch()` during a running `stop()` open a new connection after the
+  cleanup instead of joining the old one. `running` is false once a stop begins.
 
 ## 0.12.0 - 2026-12-12
 
