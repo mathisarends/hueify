@@ -99,6 +99,11 @@ class EntertainmentStream:
 
     @property
     def frame(self) -> Frame:
+        """The next frame. Raises once the sender has failed."""
+        if self._error is not None:
+            raise EntertainmentError(
+                f"The stream stopped sending: {self._error}"
+            ) from self._error
         if self._frame is None:
             raise EntertainmentError("The stream is not open")
         return self._frame
@@ -148,12 +153,20 @@ class EntertainmentStream:
             await self._close()
 
     async def run(self, source: Renderer) -> None:
-        """Let ``source`` paint frames until the stream stops."""
-        self._render = as_renderer(source)
+        """Let ``source`` paint frames until the stream stops, one source at a time."""
+        render = as_renderer(source)
+        if not self.sending:
+            await self.wait_closed()
+            raise EntertainmentError("The stream is not open")
+        if self._render is not None:
+            raise EntertainmentError("Another source is already painting the frames")
+        self._render = render
         try:
             await self.wait_closed()
         finally:
-            self._render = None
+            # A reopened stream may already have a source of its own.
+            if self._render is render:
+                self._render = None
 
     async def wait_closed(self) -> None:
         """Wait for the sender and re-raise its failure, even after close()."""
@@ -281,6 +294,7 @@ class EntertainmentStream:
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await self._sender
         self._sender = None
+        self._render = None
 
     async def _release_area(self) -> None:
         if self._area is None:

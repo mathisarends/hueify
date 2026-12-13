@@ -443,8 +443,111 @@ class TestSources:
             assert not stream.sending
             assert isinstance(stream.error, ZeroDivisionError)
 
+    @pytest.mark.asyncio
+    async def test_a_second_source_is_refused_until_the_first_one_ends(
+        self, clip: ClipClient, connection: FakeConnection, dtls: FakeDtls
+    ) -> None:
+        painted: list[str] = []
+
+        async with asyncio.timeout(2), make_stream(clip) as stream:
+            first = asyncio.create_task(
+                stream.run(lambda frame, tick: painted.append("first"))
+            )
+            await connection.next_frame()
+            with pytest.raises(EntertainmentError, match="already painting"):
+                await stream.run(lambda frame, tick: painted.append("refused"))
+            await connection.next_frame()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            assert set(painted) == {"first"}
+
+            second = asyncio.create_task(
+                stream.run(lambda frame, tick: painted.append("second"))
+            )
+            await connection.next_frame()
+            assert painted[-1] == "second"
+            await stream.close()
+            await second
+
+    @pytest.mark.asyncio
+    async def test_a_reopened_stream_takes_a_new_source(
+        self, clip: ClipClient, connection: FakeConnection, dtls: FakeDtls
+    ) -> None:
+        painted: list[str] = []
+        stream = make_stream(clip)
+
+        async with asyncio.timeout(2), stream:
+            before = asyncio.create_task(stream.run(lambda frame, tick: None))
+            await connection.next_frame()
+            await stream.close()
+            await stream.open()
+            after = asyncio.create_task(
+                stream.run(lambda frame, tick: painted.append("after"))
+            )
+            await before
+            for _ in range(2):
+                await connection.next_frame()
+            assert len(painted) >= 2
+            await stream.close()
+            await after
+
+    @pytest.mark.asyncio
+    async def test_a_source_needs_an_open_stream(
+        self, clip: ClipClient, dtls: FakeDtls
+    ) -> None:
+        with pytest.raises(EntertainmentError, match="not open"):
+            await make_stream(clip).run(lambda frame, tick: None)
+
+    @pytest.mark.asyncio
+    async def test_an_async_source_is_refused(
+        self, clip: ClipClient, dtls: FakeDtls
+    ) -> None:
+        async def render(frame: object, tick: Tick) -> None:
+            raise AssertionError("never awaited")
+
+        class AsyncSource:
+            async def render(self, frame: object, tick: Tick) -> None:
+                raise AssertionError("never awaited")
+
+        async with make_stream(clip) as stream:
+            with pytest.raises(TypeError, match="must not be async"):
+                await stream.run(render)
+            with pytest.raises(TypeError, match="must not be async"):
+                await stream.run(AsyncSource())
+            assert stream.sending
+
 
 class TestFailures:
+    @pytest.mark.asyncio
+    async def test_a_dead_sender_accepts_no_more_colors(
+        self, clip: ClipClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        failure = EntertainmentError("peer closed the session")
+        FakeDtls(FakeConnection(fail_on_send=failure)).install(monkeypatch)
+        stream = make_stream(clip)
+
+        async with asyncio.timeout(1), stream:
+            stream.set_all("red")
+            with pytest.raises(EntertainmentError, match="peer closed"):
+                await stream.wait_closed()
+
+            with pytest.raises(EntertainmentError, match="stopped sending") as caught:
+                stream.set_all("blue")
+            assert caught.value.__cause__ is failure
+            with pytest.raises(EntertainmentError, match="stopped sending"):
+                stream.set(0, "blue")
+            with pytest.raises(EntertainmentError) as rerun:
+                await stream.run(lambda frame, tick: None)
+            assert rerun.value is failure
+
+        assert stream.error is failure
+        replacement = FakeConnection()
+        FakeDtls(replacement).install(monkeypatch)
+        async with stream:
+            stream.set_all("blue")
+            await replacement.next_frame()
+
     @pytest.mark.asyncio
     async def test_wait_closed_preserves_the_failure_after_cleanup(
         self, clip, monkeypatch

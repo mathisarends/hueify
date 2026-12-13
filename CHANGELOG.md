@@ -34,6 +34,9 @@ the entries under a version and date and start a new Unreleased section.
   handler to clean up. Connection handlers have five seconds to return.
 - `start()` and `watch()` during a running `stop()` open a new connection after the
   cleanup instead of joining the old one. `running` is false once a stop begins.
+- `stream.set()` and `stream.set_all()` raise once the entertainment sender has failed.
+- `stream.run()` raises if the stream isn't open, another source is running or the
+  source is async. It used to return, freeze the first source or never paint.
 
 ## 0.12.0 - 2026-12-12
 

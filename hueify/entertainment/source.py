@@ -1,3 +1,4 @@
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -24,6 +25,7 @@ type Renderer = FrameSource | Callable[[Frame, Tick], None]
 
 
 def as_renderer(source: Renderer) -> Callable[[Frame, Tick], None]:
-    if isinstance(source, FrameSource):
-        return source.render
-    return source
+    render = source.render if isinstance(source, FrameSource) else source
+    if inspect.iscoroutinefunction(render):
+        raise TypeError("A source paints synchronously; its render must not be async")
+    return render
