@@ -7,6 +7,7 @@ import pytest
 
 from hueify import ReconnectPolicy, RetryEvent
 from hueify.clip import EventStream
+from hueify.clip.events.retry import RetrySubscriptions
 from hueify.credentials import HueBridgeCredentials
 
 
@@ -114,3 +115,139 @@ async def test_a_slow_handler_delays_nothing_and_ends_with_the_stream() -> None:
 
     await events.close()
     assert cancelled.is_set()
+
+
+def sse_retry(attempt: int) -> RetryEvent:
+    return RetryEvent(
+        source="sse", attempt=attempt, max_retries=None, delay_seconds=1.0
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [64, 640])
+async def test_a_stalled_handler_keeps_only_the_latest_retries(failures: int) -> None:
+    retries = RetrySubscriptions()
+    release = asyncio.Event()
+    stalled: list[int] = []
+    healthy: list[int] = []
+    running = 0
+
+    @retries.subscribe
+    async def stall(event: RetryEvent) -> None:
+        nonlocal running
+        running += 1
+        stalled.append(event.attempt)
+        await release.wait()
+        running -= 1
+
+    @retries.subscribe
+    async def record(event: RetryEvent) -> None:
+        healthy.append(event.attempt)
+
+    async with asyncio.timeout(1):
+        for attempt in range(1, failures + 1):
+            retries.emit(sse_retry(attempt))
+            await asyncio.sleep(0)
+            assert healthy[-1] == attempt
+            assert running == 1
+        release.set()
+        while stalled[-1] != failures:
+            await asyncio.sleep(0)
+        await retries.close()
+
+    assert healthy == list(range(1, failures + 1))
+    assert stalled == [1, *range(failures - 15, failures + 1)]
+
+
+@pytest.mark.asyncio
+async def test_unsubscribing_drops_the_backlog_and_lets_the_running_call_finish() -> (
+    None
+):
+    retries = RetrySubscriptions()
+    seen: list[str] = []
+
+    @retries.subscribe
+    async def once(event: RetryEvent) -> None:
+        retries.unsubscribe(once)
+        await asyncio.sleep(0)
+        seen.append(f"finished {event.attempt}")
+
+    async with asyncio.timeout(1):
+        retries.emit(sse_retry(1))
+        retries.emit(sse_retry(2))
+        while not seen:
+            await asyncio.sleep(0)
+        retries.emit(sse_retry(3))
+        await asyncio.sleep(0)
+        await retries.close()
+
+    assert seen == ["finished 1"]
+
+
+@pytest.mark.asyncio
+async def test_stopping_the_stream_keeps_reporting_entertainment_retries() -> None:
+    events = make_events(limit=0)
+    seen: list[RetryEvent] = []
+    handshake = RetryEvent(
+        source="entertainment",
+        attempt=1,
+        max_retries=3,
+        delay_seconds=0.0,
+        phase="cookie",
+    )
+
+    @events.on_retry
+    async def record(event: RetryEvent) -> None:
+        seen.append(event)
+
+    async with asyncio.timeout(1):
+        await events.stop()
+        events.report_retry(handshake)
+        while not seen:
+            await asyncio.sleep(0)
+        await events.close()
+
+    assert seen == [handshake]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_call_does_not_mute_the_handler() -> None:
+    retries = RetrySubscriptions()
+    seen: list[int] = []
+
+    @retries.subscribe
+    async def cancel_first(event: RetryEvent) -> None:
+        seen.append(event.attempt)
+        if event.attempt == 1:
+            raise asyncio.CancelledError
+
+    async with asyncio.timeout(1):
+        for attempt in (1, 2):
+            retries.emit(sse_retry(attempt))
+            while seen[-1:] != [attempt]:
+                await asyncio.sleep(0)
+            await asyncio.sleep(0)
+        await retries.close()
+
+    assert seen == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_closing_from_a_handler_ends_its_backlog() -> None:
+    retries = RetrySubscriptions()
+    seen: list[int] = []
+
+    @retries.subscribe
+    async def close(event: RetryEvent) -> None:
+        seen.append(event.attempt)
+        await retries.close()
+
+    async with asyncio.timeout(1):
+        retries.emit(sse_retry(1))
+        retries.emit(sse_retry(2))
+        while not seen:
+            await asyncio.sleep(0)
+        for _ in range(3):
+            await asyncio.sleep(0)
+
+    assert seen == [1]

@@ -151,7 +151,8 @@ They retry immediately, so their delay is zero, and they count attempts per `pha
 `cookie`, `server_hello` or `server_finished`.
 
 Retry events come from Hueify and not from the bridge, so `hue.watch()` doesn't report
-them. Handlers run in the background without delaying the retry, and `hue.close()` cancels them.
+them. Handlers run in the background without delaying the retry. Each one gets its retries
+in order; if it falls more than 16 behind, the oldest are dropped. `hue.close()` cancels them.
 
 ### Quiet streams
 
