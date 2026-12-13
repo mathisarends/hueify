@@ -383,6 +383,43 @@ class TestFailures:
         assert caught.value is events.last_error
 
     @pytest.mark.asyncio
+    async def test_a_stream_that_ends_at_once_still_delivers_what_it_sent(self) -> None:
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            change = LightEvent(id=UUID(int=1)).model_dump_json()
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                content=f'data: [{{"data": [{change}]}}]\n\n',
+            )
+
+        events = make_events(
+            httpx2.MockTransport(respond), ReconnectPolicy(max_retries=0)
+        )
+        async with asyncio.timeout(2), events.watch("light", LightEvent) as lights:
+            assert (await anext(lights)).id == UUID(int=1)
+            with pytest.raises(ConnectionError, match="exhausted"):
+                await anext(lights)
+        assert not events.running
+
+    @pytest.mark.asyncio
+    async def test_pending_events_add_up_what_the_watches_have_not_read(
+        self, events: EventStream, sse: EventSource
+    ) -> None:
+        async with (
+            asyncio.timeout(2),
+            events.watch("light", LightEvent) as lights,
+            events.watch("*", HueEvent) as everything,
+        ):
+            sse.send(1, "light")
+            sse.send(2, "scene")
+            while events.pending_events < 3:
+                await asyncio.sleep(0)
+            await anext(lights)
+            await anext(everything)
+            assert events.pending_events == 1
+        assert events.pending_events == 0
+
+    @pytest.mark.asyncio
     async def test_an_old_watch_does_not_report_the_failure_of_a_later_run(
         self, events: EventStream, sse: EventSource
     ) -> None:

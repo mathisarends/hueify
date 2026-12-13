@@ -162,7 +162,7 @@ Use `timeout_seconds=0` to check immediately.
 | `hue.events.status` | `connected`, `since` and `last_event_at` in one snapshot |
 | `hue.events.last_event_at` | When the bridge last sent something |
 | `hue.events.last_error` | The latest failure, cleared after recovery |
-| `hue.events.pending_events` | Events waiting for [deprecated callbacks](../migration.md#after-v0120-from-callbacks-to-watch). Watches don't count |
+| `hue.events.pending_events` | Unread events of all resource watches together. An event counts once per watch |
 
 `hue.events.watch_connection()` starts with the current status and then reports every change:
 

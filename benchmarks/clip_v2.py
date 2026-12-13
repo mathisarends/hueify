@@ -96,6 +96,9 @@ async def main() -> None:
         async def construct() -> ClipClient:
             return ClipClient(credentials, transport=transport)
 
+        async def offer() -> None:
+            bus.offer(event)
+
         await measure("GET 200 lights (in-memory HTTP)", clip.lights.list, 300)
         await measure(
             "PUT response (in-memory HTTP)",
@@ -107,7 +110,7 @@ async def main() -> None:
             lambda: lights.by_name("Light 100"),
             300,
         )
-        await measure("Event without subscribers", lambda: bus.dispatch(event), 20000)
+        await measure("Event without subscribers", offer, 20000)
         await measure("Client construction", construct, 2000)
 
         adapter = TypeAdapter(HueApiResponse[Light])

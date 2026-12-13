@@ -13,7 +13,6 @@ from hueify.clip.endpoints import (
 )
 from hueify.clip.events import (
     ConnectionStatus,
-    EventHandler,
     EventStream,
     ReconnectPolicy,
     RetryEvent,
@@ -47,7 +46,6 @@ __all__ = [
     "DeviceEvent",
     "Endpoint",
     "EntertainmentConfigurationEvent",
-    "EventHandler",
     "EventStream",
     "GroupEvent",
     "HueEvent",
