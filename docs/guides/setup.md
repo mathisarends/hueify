@@ -65,7 +65,7 @@ async with Hue(timeout=5.0, verify_ssl=True) as hue:
 | --- | --- | --- |
 | `timeout` | `10` seconds | REST timeout. Also accepts `httpx2.Timeout` or `None`. |
 | `verify_ssl` | `False` | Certificate checks for REST requests and the event stream, including reconnects. |
-| `transport` | `None` | An `httpx2.AsyncBaseTransport` for custom networking, or `httpx2.MockTransport` for tests. Closing the client closes it. |
+| `transport` | `None` | An `httpx2.AsyncBaseTransport` for custom networking, or `httpx2.MockTransport` for tests. It carries REST requests and the event stream at `/eventstream/clip/v2`. Closing the client closes it. |
 | `reconnect` | `ReconnectPolicy()` | Timing and limits for [event stream reconnects](events.md#reconnects). |
 | `event_queue_size` | `256` | How many [events may wait](events.md#order-and-backpressure) for your handlers. |
 

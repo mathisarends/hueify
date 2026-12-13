@@ -62,3 +62,22 @@ async def test_closing_ends_the_event_stream_and_the_connection() -> None:
 
     assert not clip.events.running
     assert transport.closed
+
+
+@pytest.mark.asyncio
+async def test_one_transport_serves_rest_and_every_event_connection() -> None:
+    transport = RecordingTransport()
+    policy = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001, max_retries=2)
+
+    async with ClipClient(CREDENTIALS, reconnect=policy, transport=transport) as clip:
+        # The recorded reply is no event stream, so each attempt fails.
+        with pytest.raises(httpx2.SSEError):
+            await clip.events.start(timeout_seconds=1)
+        assert not clip.events.running
+        assert not transport.closed
+        await clip.lights.list()
+
+    events = "/eventstream/clip/v2"
+    paths = [request.url.path for request in transport.requests]
+    assert paths == [events, events, events, "/clip/v2/resource/light"]
+    assert transport.closed

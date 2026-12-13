@@ -35,7 +35,8 @@ class EventStream:
     out. Reconnecting cannot replay what the bridge sent while the connection was
     down, so a handler that keeps its own copy of the bridge state should
     re-read that state whenever the connection comes back. ``verify_ssl``
-    accepts a boolean or an SSL context for all connection attempts.
+    accepts a boolean or an SSL context for all connection attempts. A custom
+    ``transport`` carries them all and stays open for its owner to close.
     """
 
     def __init__(
@@ -45,6 +46,7 @@ class EventStream:
         *,
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
         verify_ssl: bool | ssl.SSLContext = False,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._policy = policy if policy is not None else ReconnectPolicy()
         self._retry_handlers = RetrySubscriptions()
@@ -60,6 +62,7 @@ class EventStream:
             self._connection,
             self._policy,
             verify_ssl=verify_ssl,
+            transport=transport,
         )
         self._task: asyncio.Task[Exception | None] | None = None
         self._last_error: Exception | None = None

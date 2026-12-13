@@ -162,7 +162,7 @@ stream close and open.
 
 `ReconnectPolicy(read_timeout_seconds=…)` changes the interval. A higher value means
 fewer reconnects but later detection of dead connections. `connect_timeout_seconds`
-defaults to 10.
+defaults to 10. Delays and timeouts must be positive.
 
 ## Order and backpressure
 
