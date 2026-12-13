@@ -10,6 +10,7 @@ from hueify import (
     Group,
     Groups,
     GroupState,
+    Home,
     Hue,
     ResourceNotFoundError,
     Room,
@@ -265,3 +266,72 @@ async def test_a_room_without_lights_sends_no_command(hue: Hue, wire, office) ->
     with pytest.raises(UnsupportedCapabilityError, match="Office has no lights"):
         await room.on()
     assert wire.paths == [f"room/{room.id}"]
+
+
+@pytest.fixture
+def bridge_home() -> dict:
+    return {
+        "type": "bridge_home",
+        "id": str(UUID(int=9)),
+        "children": [{"rid": str(UUID(int=3)), "rtype": "room"}],
+        "services": [{"rid": str(GROUPED_LIGHT_ID), "rtype": "grouped_light"}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_home_switches_every_light_with_one_request(
+    hue: Hue, wire, bridge_home
+) -> None:
+    home = assert_type(hue.home, Home)
+    wire.send(bridge_home)
+    wire.send()
+    await home.off()
+    wire.send()
+    await home.on(brightness=40)
+
+    service = f"grouped_light/{GROUPED_LIGHT_ID}"
+    assert wire.paths == ["bridge_home", service, service]
+    assert wire.methods == ["GET", "PUT", "PUT"]
+    assert wire.written == [
+        {"on": {"on": False}},
+        {"on": {"on": True}, "dimming": {"brightness": 40}},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_on", [True, False])
+async def test_toggling_the_home_reads_the_shared_light(
+    hue: Hue, wire, bridge_home, is_on: bool
+) -> None:
+    wire.send(bridge_home)
+    wire.send(grouped_light(on={"on": is_on}))
+    wire.send()
+
+    await hue.home.toggle()
+
+    assert wire.methods == ["GET", "GET", "PUT"]
+    assert wire.written == [{"on": {"on": not is_on}}]
+
+
+@pytest.mark.asyncio
+async def test_a_home_without_lights_sends_no_command(
+    hue: Hue, wire, bridge_home
+) -> None:
+    wire.send({**bridge_home, "services": []})
+    with pytest.raises(UnsupportedCapabilityError, match="The home has no lights"):
+        await hue.home.off()
+    assert wire.paths == ["bridge_home"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_home_lookup_is_repeated_by_the_next_command(
+    hue: Hue, wire, bridge_home
+) -> None:
+    wire.send(error="unavailable")
+    with pytest.raises(BridgeError, match="unavailable"):
+        await hue.home.off()
+
+    wire.send(bridge_home)
+    wire.send()
+    await hue.home.off()
+    assert wire.written == [{"on": {"on": False}}]

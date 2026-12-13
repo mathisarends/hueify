@@ -62,6 +62,7 @@ and `fade` is in seconds.
 | `await hue.groups.list()` | Get a handle for every room and zone |
 | `await office.activate_scene("Focus")` | Recall a scene in that room |
 | `await office.off(fade=5)` | Fade out the whole room |
+| `await hue.home.off()` | Switch off every light of the bridge |
 
 To react to motion, use the same client and the sensor's device name.
 

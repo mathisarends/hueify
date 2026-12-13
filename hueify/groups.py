@@ -1,4 +1,4 @@
-"""Rooms and zones: their members, their scenes and the light they share."""
+"""Rooms, zones and the whole home: lights that the bridge switches together."""
 
 from __future__ import annotations
 
@@ -50,7 +50,51 @@ class GroupState:
         )
 
 
-class Group[G: m.Group, E: m.HueEvent](Handle[E], LightControl):
+class _SharedLightControl(LightControl):
+    """Sends commands to a grouped light and looks up its ID at most once."""
+
+    _clip: ClipClient
+    _grouped_light_id: UUID | None
+
+    @abstractmethod
+    async def _find_light(self) -> UUID:
+        """Ask the bridge for the grouped light, or raise if there is none."""
+
+    async def _send(self, update: m.LightUpdate) -> None:
+        light_id = await self._resolve_light()
+        await write(self._clip.grouped_lights.update(light_id, update))
+
+    async def _is_on(self) -> bool:
+        light_id = await self._resolve_light()
+        light = await self._fetch_light(light_id)
+        return light.is_on is True
+
+    async def _fetch_light(self, light_id: UUID) -> m.GroupedLight:
+        return await single(self._clip.grouped_lights.get(light_id))
+
+    async def _resolve_light(self) -> UUID:
+        if self._grouped_light_id is None:
+            self._grouped_light_id = await self._find_light()
+        return self._grouped_light_id
+
+
+class Home(_SharedLightControl):
+    """Every light of the bridge, switched with one request.
+
+    This includes lights that belong to no room. The first command asks the
+    bridge for the service that all lights share.
+    """
+
+    def __init__(self, clip: ClipClient) -> None:
+        self._clip = clip
+        self._grouped_light_id = None
+
+    async def _find_light(self) -> UUID:
+        home = await single(self._clip.bridge_homes.list())
+        return _require_grouped_light(home, "The home")
+
+
+class Group[G: m.Group, E: m.HueEvent](Handle[E], _SharedLightControl):
     """A set of lights that the bridge switches with one request.
 
     The bridge keeps the shared light in a service of its own. A handle from a
@@ -95,26 +139,12 @@ class Group[G: m.Group, E: m.HueEvent](Handle[E], LightControl):
     def _endpoint(self) -> Endpoint[G]:
         """The endpoint that lists the members and services of this group."""
 
-    async def _send(self, update: m.LightUpdate) -> None:
-        light_id = await self._resolve_light()
-        await write(self._clip.grouped_lights.update(light_id, update))
-
-    async def _is_on(self) -> bool:
-        light_id = await self._resolve_light()
-        light = await self._fetch_light(light_id)
-        return light.is_on is True
+    async def _find_light(self) -> UUID:
+        group = await self._fetch()
+        return _require_grouped_light(group, group.name)
 
     async def _fetch(self) -> G:
         return await single(self._endpoint.get(self.id))
-
-    async def _fetch_light(self, light_id: UUID) -> m.GroupedLight:
-        return await single(self._clip.grouped_lights.get(light_id))
-
-    async def _resolve_light(self) -> UUID:
-        if self._grouped_light_id is None:
-            group = await self._fetch()
-            self._grouped_light_id = _require_grouped_light(group)
-        return self._grouped_light_id
 
 
 class Room(Group[m.Room, m.RoomEvent]):
@@ -231,15 +261,15 @@ async def _read_states(clip: ClipClient, groups: Sequence[m.Group]) -> list[Grou
     ]
 
 
-def _find_grouped_light(group: m.Group) -> UUID | None:
+def _find_grouped_light(group: m.Group | m.BridgeHome) -> UUID | None:
     for service in group.services:
         if service.rtype is m.ResourceType.GROUPED_LIGHT:
             return service.rid
     return None
 
 
-def _require_grouped_light(group: m.Group) -> UUID:
+def _require_grouped_light(group: m.Group | m.BridgeHome, name: str) -> UUID:
     light_id = _find_grouped_light(group)
     if light_id is None:
-        raise UnsupportedCapabilityError(f"{group.name} has no lights to control")
+        raise UnsupportedCapabilityError(f"{name} has no lights to control")
     return light_id

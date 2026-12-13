@@ -1,4 +1,4 @@
-"""The commands that a light, a room and a zone have in common."""
+"""The commands that a light, a room, a zone and the whole home have in common."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -103,7 +103,7 @@ class LightControl(ABC):
 
     @abstractmethod
     async def _send(self, update: m.LightUpdate) -> None:
-        """Write to the light or to the grouped light of the room or zone."""
+        """Write to the light or to the grouped light of the room, zone or home."""
 
     @abstractmethod
     async def _is_on(self) -> bool:

@@ -9,6 +9,8 @@ the entries under a version and date and start a new Unreleased section.
 
 ### Added
 
+- `await hue.home.off()` switches off every light of the bridge with one request,
+  including lights without a room. `hue.home` takes the same commands as a room.
 - Use `hue.groups` to list, find, read and watch rooms and zones together.
   `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
   Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
