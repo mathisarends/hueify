@@ -387,3 +387,25 @@ async def test_a_terminal_failure_reaches_iterators_past_a_busy_callback(
         sse.disconnect()
         with pytest.raises(StreamAuthenticationError):
             await anext(buttons)
+
+
+@pytest.mark.asyncio
+async def test_a_background_start_leaves_a_rejected_key_to_iterators(
+    hue: Hue, sse: EventSource
+) -> None:
+    sse.status = 403
+    online: list[bool] = []
+
+    @hue.events.on_connection_change
+    async def observe(status: ConnectionStatus) -> None:
+        online.append(status.connected)
+
+    async with asyncio.timeout(2):
+        await hue.events.start()
+        while hue.events.running:
+            await asyncio.sleep(0)
+        assert online == []
+        assert isinstance(hue.events.last_error, StreamAuthenticationError)
+        with pytest.raises(StreamAuthenticationError):
+            await anext(hue.lights.watch())
+        assert len(sse.requests) == 2

@@ -101,6 +101,7 @@ class EntertainmentStream:
 
     @property
     def area(self) -> EntertainmentConfiguration:
+        """The configuration from just before the start. Its status is not updated."""
         if self._area is None or self._frame is None:
             raise EntertainmentError("The stream is not open")
         return self._area

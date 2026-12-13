@@ -942,6 +942,24 @@ class TestFailures:
         assert area.actions == []
 
 
+class TestAreaState:
+    @pytest.mark.asyncio
+    async def test_the_sender_and_the_snapshot_do_not_follow_the_bridge(
+        self,
+        area: FakeArea,
+        clip: ClipClient,
+        connection: FakeConnection,
+        dtls: FakeDtls,
+    ) -> None:
+        async with make_stream(clip) as stream:
+            assert area.status == "active"
+            assert not stream.area.is_streaming
+            area.status = "inactive"
+            await connection.next_frame()
+            assert stream.sending
+            assert stream.error is None
+
+
 class TestGeometry:
     @pytest.mark.asyncio
     async def test_channels_come_with_the_positions_of_the_area(

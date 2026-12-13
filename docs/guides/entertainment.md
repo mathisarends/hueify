@@ -90,18 +90,39 @@ If the bridge drops the stream or a source fails, the next `set` or `set_all` ra
 reason as soon as it happens. It is also in `stream.error`, and `stream.stats` reports sent
 frames, late frames and the rate. Both stay available after closing.
 
-When another app takes over the area, the UDP connection doesn't show it. Subscribe to
-[events](events.md) to notice:
+That covers failures the connection reports. UDP has no receipts, so frames can also go out
+while the bridge ignores them, for example after another app took over the area. Three
+sources tell you different things:
+
+| Source | Tells you |
+| --- | --- |
+| `stream.sending` | Hueify is sending frames, not that the bridge applies them |
+| `stream.area` | The configuration from just before the start, so its status is outdated |
+| `await area.read()`, `area.watch()` | What the bridge says now: `status` and `active_streamer` |
+
+To notice a takeover, remember the streamer after opening and follow the area in a
+separate task:
 
 ```python
-from hueify import EntertainmentConfigurationEvent
+async def report_loss() -> None:
+    ours = (await area.read()).active_streamer
+    async for change in area.watch():
+        if change.is_streaming is False:
+            print("The bridge ended the stream.")
+        elif change.active_streamer not in (None, ours):
+            print("Another app took over.")
 
 
-@area.on_change
-async def on_area(event: EntertainmentConfigurationEvent) -> None:
-    if event.is_streaming is False:  # None means the event says nothing about it
-        print("The bridge stopped listening to us.")
+async with area.stream() as stream:
+    watching = asyncio.create_task(report_loss())
+    try:
+        await stream.run(Pulse())
+    finally:
+        watching.cancel()
 ```
+
+Events carry only what changed, so `None` says nothing about the status or the streamer.
+After a [connection loss](events.md#reload-state-after-an-outage), read the area again.
 
 ## Close and reopen
 
