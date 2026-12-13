@@ -40,6 +40,9 @@ SEQUENCE_BYTE = 11
 CHANNELS_AT = HEADER_LENGTH + 36
 
 
+OUR_ID = UUID(int=7)
+OTHER_ID = UUID(int=8)
+
 AREA = {
     "id": str(AREA_ID),
     "type": "entertainment_configuration",
@@ -60,19 +63,29 @@ class FakeArea:
     reads: int = 0
     actions: list[str] = field(default_factory=list)
     rejections: dict[str, list[str | httpx2.RequestError]] = field(default_factory=dict)
+    streamer: UUID | None = None
+    lose_start_reply: bool = False
 
     def respond(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/auth/v1":
+            return httpx2.Response(200, headers={"hue-application-id": str(OUR_ID)})
         assert request.url.path.endswith(f"entertainment_configuration/{AREA_ID}")
         if request.method == "GET":
             self.reads += 1
-            return httpx2.Response(
-                200, json={"data": [{**AREA, "status": self.status}]}
-            )
+            state = {**AREA, "status": self.status}
+            if self.streamer is not None:
+                state["active_streamer"] = {
+                    "rid": str(self.streamer),
+                    "rtype": "auth_v1",
+                }
+            return httpx2.Response(200, json={"data": [state]})
         action = json.loads(request.content)["action"]
         self.actions.append(action)
         if self.rejections.get(action):
             return self._reject(self.rejections[action].pop(0))
         self.status = "active" if action == "start" else "inactive"
+        if action == "start" and self.lose_start_reply:
+            raise httpx2.ReadTimeout("reply lost", request=request)
         return httpx2.Response(200, json={"data": []})
 
     @staticmethod
@@ -151,6 +164,11 @@ def dtls(connection: FakeConnection, monkeypatch: pytest.MonkeyPatch) -> FakeDtl
 
 def make_stream(clip: ClipClient, rate: int = MAX_RATE) -> EntertainmentStream:
     return EntertainmentStream(clip, AREA_ID, rate=rate)
+
+
+def open_hue(area: FakeArea) -> Hue:
+    transport = httpx2.MockTransport(area.respond)
+    return Hue(BRIDGE_IP, APP_KEY, CLIENT_KEY, transport=transport)
 
 
 class TestOpening:
@@ -312,6 +330,150 @@ class TestOpening:
             stream.set_all("red")
         with pytest.raises(EntertainmentError, match="not open"):
             _ = stream.channels
+
+
+class TestUnansweredStart:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("streamer", "actions"),
+        [(OUR_ID, ["start", "stop"]), (OTHER_ID, ["start"])],
+        ids=["ours", "taken-over"],
+    )
+    async def test_releases_the_area_only_if_it_is_ours(
+        self,
+        area: FakeArea,
+        clip: ClipClient,
+        dtls: FakeDtls,
+        streamer: UUID,
+        actions: list[str],
+    ) -> None:
+        area.lose_start_reply = True
+        area.streamer = streamer
+        stream = make_stream(clip)
+
+        with pytest.raises(BridgeConnectionError, match="reply lost") as caught:
+            await stream.open()
+        await stream.close()
+
+        assert not hasattr(caught.value, "__notes__")
+        assert area.actions == actions
+        assert dtls.connection.connected_to is None
+        assert not stream.sending
+
+    @pytest.mark.asyncio
+    async def test_says_when_nobody_knows_who_is_streaming(
+        self, area: FakeArea, clip: ClipClient, dtls: FakeDtls
+    ) -> None:
+        area.lose_start_reply = True
+        stream = make_stream(clip)
+
+        with pytest.raises(BridgeConnectionError, match="reply lost") as caught:
+            await stream.open()
+        assert "does not say which application" in caught.value.__notes__[0]
+        with pytest.raises(EntertainmentError, match="does not say which application"):
+            await stream.close()
+        assert area.actions == ["start"]
+
+        # The bridge has ended the silent session in the meantime.
+        area.status = "inactive"
+        await stream.close()
+        assert area.actions == ["start"]
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_start_gives_the_area_back(
+        self, area: FakeArea, dtls: FakeDtls
+    ) -> None:
+        started = asyncio.Event()
+        area.streamer = OUR_ID
+
+        async def respond(request: httpx2.Request) -> httpx2.Response:
+            reply = area.respond(request)
+            if area.actions == ["start"] and request.method == "PUT":
+                started.set()
+                await asyncio.Event().wait()
+            return reply
+
+        transport = httpx2.MockTransport(respond)
+        async with (
+            asyncio.timeout(1),
+            Hue(BRIDGE_IP, APP_KEY, CLIENT_KEY, transport=transport) as hue,
+        ):
+            stream = hue.entertainment.by_id(AREA_ID).stream()
+            opening = asyncio.create_task(stream.open())
+            await started.wait()
+            opening.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await opening
+            assert area.actions == ["start", "stop"]
+            assert not stream.sending
+
+
+class TestClosingTheClient:
+    @pytest.mark.asyncio
+    async def test_open_streams_are_closed_and_released_once(
+        self, area: FakeArea, connection: FakeConnection, dtls: FakeDtls
+    ) -> None:
+        hue = open_hue(area)
+        stream = hue.entertainment.by_id(AREA_ID).stream()
+        prepared = hue.entertainment.by_id(AREA_ID).stream()
+        async with asyncio.timeout(1):
+            await stream.open()
+            await connection.next_frame()
+
+            await asyncio.gather(hue.close(), stream.close())
+            await hue.close()
+            await prepared.close()
+
+            assert not stream.sending
+            assert connection.closed
+            assert area.actions == ["start", "stop"]
+            with pytest.raises(RuntimeError, match="after the client has closed"):
+                await stream.open()
+
+    @pytest.mark.asyncio
+    async def test_a_stream_that_is_still_opening_does_not_outlive_the_client(
+        self,
+        area: FakeArea,
+        connection: FakeConnection,
+        dtls: FakeDtls,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def connect(*args: object, **kwargs: object) -> FakeConnection:
+            entered.set()
+            await release.wait()
+            return connection
+
+        monkeypatch.setattr(dtls, "connect", connect)
+        hue = open_hue(area)
+        stream = hue.entertainment.by_id(AREA_ID).stream()
+        async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
+            tasks.create_task(stream.open())
+            await entered.wait()
+            tasks.create_task(hue.close())
+            await asyncio.sleep(0)
+            release.set()
+
+        assert not stream.sending
+        assert connection.closed
+        assert area.actions == ["start", "stop"]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_release_is_raised_after_everything_else_is_closed(
+        self, area: FakeArea, connection: FakeConnection, dtls: FakeDtls
+    ) -> None:
+        area.rejections["stop"] = ["stop rejected"]
+        hue = open_hue(area)
+        stream = hue.entertainment.by_id(AREA_ID).stream()
+        async with asyncio.timeout(1):
+            await stream.open()
+            with pytest.raises(BridgeError, match="stop rejected"):
+                await hue.close()
+            assert connection.closed
+            with pytest.raises(RuntimeError, match="closed"):
+                await hue.lights.list()
+            await hue.close()
 
 
 class TestSending:

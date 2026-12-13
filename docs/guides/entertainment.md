@@ -109,6 +109,13 @@ Closing asks the bridge to release the area. If that fails, `close()` or leaving
 raises the error. Keep the `Hue` client open and retry with `await stream.close()`. Once
 the area is released, further calls do nothing.
 
+`await hue.close()` closes every open stream first. It tries each release once and raises a
+failure after everything else is closed, so retry before you close the client.
+
+If the bridge doesn't answer when a stream starts, Hueify checks who is streaming and
+releases the area only if it is this application. If the bridge doesn't say, the error
+carries a note, and `close()` raises until the question is settled.
+
 After a failure, `await stream.open()` releases the old session and starts a new one with
 fresh statistics.
 

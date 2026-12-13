@@ -1,6 +1,7 @@
 """Send a CLIP request and turn every kind of failure into a Hueify error."""
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Generator
+from contextlib import contextmanager
 
 import httpx2
 from pydantic import BaseModel
@@ -16,13 +17,19 @@ from hueify.errors import (
 )
 
 
-async def results[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> list[T]:
+@contextmanager
+def translated_errors() -> Generator[None]:
     try:
-        response = await request
+        yield
     except httpx2.HTTPStatusError as error:
         raise _from_status(error) from error
     except httpx2.RequestError as error:
         raise BridgeConnectionError(str(error)) from error
+
+
+async def results[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> list[T]:
+    with translated_errors():
+        response = await request
 
     if response.errors:
         if response.data:

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum, auto
 from types import TracebackType
 from typing import TYPE_CHECKING, Self
 from uuid import UUID
@@ -30,7 +31,7 @@ from hueify.errors import (
     MissingDependencyError,
     ResourceNotFoundError,
 )
-from hueify.handles import single, write
+from hueify.handles import single, translated_errors, write
 
 if TYPE_CHECKING:
     from hueify.entertainment.dtls import DtlsPskConnection
@@ -41,6 +42,16 @@ DEFAULT_RATE = 50
 
 MIN_RATE = 1
 MAX_RATE = 60
+
+_ROLLBACK_SECONDS = 10.0
+
+
+class _Claim(Enum):
+    """What this session may still hold on the bridge."""
+
+    NONE = auto()
+    UNCONFIRMED = auto()
+    HELD = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +76,7 @@ class EntertainmentStream:
         self._area_id = area_id
         self._rate = rate
 
+        self._claim = _Claim.NONE
         self._area: EntertainmentConfiguration | None = None
         self._frame: Frame | None = None
         self._connection: DtlsPskConnection | None = None
@@ -184,20 +196,14 @@ class EntertainmentStream:
         if self.sending:
             return self
 
+        self._clip.adopt(self)
         await self._close()
         connection_type = _dtls_connection()
         area = await single(self._clip.entertainment.get(self._area_id))
         frame = Frame(channel.channel_id for channel in area.channels)
-        try:
-            await self._request(StreamAction.START)
-        except BridgeError as error:
-            raise EntertainmentError(
-                f"Could not start entertainment area: {error}"
-            ) from error
-        self._area = area
-
         credentials = self._clip.credentials
         try:
+            await self._claim_area()
             self._connection = await connection_type.connect(
                 credentials.hue_bridge_ip,
                 credentials.hue_app_key,
@@ -206,12 +212,15 @@ class EntertainmentStream:
             )
         except BaseException as error:
             try:
-                await self._release_area()
+                async with asyncio.timeout(_ROLLBACK_SECONDS):
+                    await self._release_area()
             except Exception as release_error:
                 # A cleanup failure must leave the original connection error intact.
-                error.add_note(f"Could not release entertainment area: {release_error}")
+                reason = str(release_error) or type(release_error).__name__
+                error.add_note(f"Could not release entertainment area: {reason}")
             raise
 
+        self._area = area
         self._frame = frame
         self._started_at = datetime.now(UTC)
         self._error = None
@@ -227,6 +236,7 @@ class EntertainmentStream:
             self._connection.close()
             self._connection = None
 
+        self._area = None
         self._frame = None
         await self._release_area()
 
@@ -296,8 +306,25 @@ class EntertainmentStream:
         self._sender = None
         self._render = None
 
+    async def _claim_area(self) -> None:
+        self._claim = _Claim.UNCONFIRMED
+        try:
+            await self._request(StreamAction.START)
+        except BridgeError as error:
+            self._claim = _Claim.NONE
+            raise EntertainmentError(
+                f"Could not start entertainment area: {error}"
+            ) from error
+        except (AuthenticationError, ResourceNotFoundError):
+            self._claim = _Claim.NONE
+            raise
+        self._claim = _Claim.HELD
+
     async def _release_area(self) -> None:
-        if self._area is None:
+        if self._claim is _Claim.NONE:
+            return
+        if self._claim is _Claim.UNCONFIRMED and not await self._is_streamer():
+            self._claim = _Claim.NONE
             return
         try:
             await self._request(StreamAction.STOP)
@@ -310,7 +337,24 @@ class EntertainmentStream:
                 status = area.status
             if status != StreamingStatus.INACTIVE:
                 raise
-        self._area = None
+        self._claim = _Claim.NONE
+
+    async def _is_streamer(self) -> bool:
+        """Whether a start without an answer gave the area to this application.
+
+        Stopping an area blindly could end the stream of another application.
+        """
+        area = await single(self._clip.entertainment.get(self._area_id))
+        if area.status == StreamingStatus.INACTIVE:
+            return False
+        with translated_errors():
+            application_id = await self._clip.application_id()
+        if area.active_streamer is None or application_id is None:
+            raise EntertainmentError(
+                "The bridge did not answer the start and does not say which "
+                "application is streaming to the area now"
+            )
+        return str(area.active_streamer.rid) == application_id
 
 
 def _validate_rate(rate: int) -> None:

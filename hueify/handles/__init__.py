@@ -1,6 +1,6 @@
 """What every resource has in common: identity, lookup, events and checked calls."""
 
-from hueify.handles.calls import results, single, write
+from hueify.handles.calls import results, single, translated_errors, write
 from hueify.handles.collection import (
     Collection,
     ModelCollection,
@@ -20,5 +20,6 @@ __all__ = [
     "exact_match",
     "results",
     "single",
+    "translated_errors",
     "write",
 ]

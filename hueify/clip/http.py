@@ -35,7 +35,8 @@ class HttpClient:
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        self._base_url = f"https://{credentials.hue_bridge_ip}{_HUE_API_BASE_PATH}"
+        self._bridge_url = f"https://{credentials.hue_bridge_ip}"
+        self._base_url = f"{self._bridge_url}{_HUE_API_BASE_PATH}"
         self._headers = {
             "hue-application-key": credentials.hue_app_key,
             "Content-Type": "application/json",
@@ -87,6 +88,14 @@ class HttpClient:
         response = await self._client.delete(self._url(endpoint), headers=self._headers)
         response.raise_for_status()
         return _WRITE_RESPONSE.validate_json(response.content)
+
+    async def application_id(self) -> str | None:
+        """The ``auth_v1`` ID under which the bridge knows this application key."""
+        response = await self._client.get(
+            f"{self._bridge_url}/auth/v1", headers=self._headers
+        )
+        response.raise_for_status()
+        return response.headers.get("hue-application-id")
 
     async def close(self) -> None:
         await self._client.aclose()
