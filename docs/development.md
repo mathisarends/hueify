@@ -1,5 +1,6 @@
 # Development
 
+Use uv 0.13.6 or later; update an older one with `uv self update`.
 Install the tools and the optional dependencies for the full test suite:
 
 ```bash

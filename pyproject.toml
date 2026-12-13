@@ -26,6 +26,10 @@ dev = [
     "ty==1.4.0",
 ]
 
+[tool.uv]
+# Older versions rewrite uv.lock in an earlier format.
+required-version = ">=0.13.6"
+
 [tool.uv.sources]
 house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.24.0", subdirectory = "policies" }
 
