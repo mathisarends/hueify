@@ -26,6 +26,16 @@ class _EventContainer(BaseModel):
     creationtime: datetime | None = None
 
 
+class _BorrowedTransport(httpx2.AsyncBaseTransport):
+    """Outlives the short HTTP client of each connection; its owner closes it."""
+
+    def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
+        self._transport = transport
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return await self._transport.handle_async_request(request)
+
+
 _REJECTED_KEY_STATUS = frozenset({401, 403})
 
 
@@ -44,11 +54,13 @@ class ServerSentEventStream:
         policy: ReconnectPolicy,
         *,
         verify_ssl: bool | ssl.SSLContext = False,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._credentials = credentials
         self._event_bus = event_bus
         self._connection = connection
         self._verify_ssl = verify_ssl
+        self._transport = None if transport is None else _BorrowedTransport(transport)
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
         self._timeout = httpx2.Timeout(
             connect=policy.connect_timeout_seconds,
@@ -66,7 +78,9 @@ class ServerSentEventStream:
         try:
             async with (
                 httpx2.AsyncClient(
-                    verify=self._verify_ssl, timeout=self._timeout
+                    verify=self._verify_ssl,
+                    timeout=self._timeout,
+                    transport=self._transport,
                 ) as client,
                 client.sse(self._url, headers=self._request_headers()) as event_source,
             ):
@@ -78,7 +92,9 @@ class ServerSentEventStream:
                 async for sse in event_source:
                     received_event = True
                     self._connection.record_event()
-                    self._last_event_id = sse.id or self._last_event_id
+                    if sse.id:
+                        resumable = _fits_in_header(sse.id)
+                        self._last_event_id = sse.id if resumable else None
                     await self._handle_sse(sse)
         except httpx2.HTTPStatusError as error:
             # A rejected resume request may need a fresh subscription. Network
@@ -126,6 +142,13 @@ class ServerSentEventStream:
         except Exception:
             # A handler failure must not discard the rest of this SSE message.
             logger.exception("Error processing event")
+
+
+def _fits_in_header(event_id: str) -> bool:
+    """The HTTP client refuses other IDs, which would fail every reconnect."""
+    return (
+        event_id.isascii() and event_id.isprintable() and event_id == event_id.strip()
+    )
 
 
 def _raise_for_status(response: httpx2.Response) -> None:

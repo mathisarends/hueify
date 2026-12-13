@@ -3,7 +3,6 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from functools import partial
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -60,12 +59,16 @@ class _FakeModule:
         return getattr(self._real_module, name)
 
 
-def make_events(policy: ReconnectPolicy | None = None) -> EventStream:
+def make_events(
+    policy: ReconnectPolicy | None = None,
+    *,
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> EventStream:
     credentials = HueBridgeCredentials(
         hue_bridge_ip="192.168.1.1",
         hue_app_key="a" * 20,
     )
-    return EventStream(credentials, policy)
+    return EventStream(credentials, policy, transport=transport)
 
 
 def record_retries(events: EventStream) -> list[RetryEvent]:
@@ -542,8 +545,6 @@ class TestReconnecting:
 
     @pytest.mark.asyncio
     async def test_retry_count_resets_on_recovery_and_auth_failure_emits_no_retry(self):
-        events = make_events(INSTANT_RETRY)
-        retried = record_retries(events)
         attempts = 0
 
         def respond(request: httpx2.Request) -> httpx2.Response:
@@ -559,16 +560,14 @@ class TestReconnecting:
                 )
             return httpx2.Response(401)
 
-        client_factory = partial(
-            httpx2.AsyncClient, transport=httpx2.MockTransport(respond)
-        )
-        with patch.object(httpx2, "AsyncClient", client_factory):
-            async with managed_stream(events):
-                await events.start()
-                async with asyncio.timeout(1):
-                    while events.running:
-                        await asyncio.sleep(0)
-                assert isinstance(events.last_error, StreamAuthenticationError)
+        events = make_events(INSTANT_RETRY, transport=httpx2.MockTransport(respond))
+        retried = record_retries(events)
+        async with managed_stream(events):
+            await events.start()
+            async with asyncio.timeout(1):
+                while events.running:
+                    await asyncio.sleep(0)
+            assert isinstance(events.last_error, StreamAuthenticationError)
 
         assert attempts == 4
         assert [event.attempt for event in retried] == [1, 2, 1]
@@ -685,7 +684,6 @@ class TestBackoffReset:
 class TestGivingUp:
     @pytest.mark.asyncio
     async def test_final_batch_reaches_watchers_before_the_terminal_error(self) -> None:
-        events = make_events(ReconnectPolicy(max_retries=0))
         changes = [{"id": str(UUID(int=n)), "type": "light"} for n in range(1, 5)]
         payload = json.dumps([{"type": "update", "data": changes}])
 
@@ -696,40 +694,37 @@ class TestGivingUp:
                 content=f"data: {payload}\n\n",
             )
 
-        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond))
+        events = make_events(
+            ReconnectPolicy(max_retries=0), transport=httpx2.MockTransport(respond)
+        )
         seen: list[int] = []
-        with patch.object(httpx2, "AsyncClient", factory):
-            async with (
-                asyncio.timeout(2),
-                managed_stream(events),
-                aclosing(events.watch("light", LightEvent)) as lights,
-            ):
-                with pytest.raises(ConnectionError, match="exhausted"):
-                    async for light in lights:
-                        seen.append(light.id.int)
+        async with (
+            asyncio.timeout(2),
+            managed_stream(events),
+            aclosing(events.watch("light", LightEvent)) as lights,
+        ):
+            with pytest.raises(ConnectionError, match="exhausted"):
+                async for light in lights:
+                    seen.append(light.id.int)
         assert seen == [1, 2, 3, 4]
 
     @pytest.mark.asyncio
     async def test_wait_connected_returns_false_when_the_stream_stops(self) -> None:
-        events = make_events()
-
         def offline(request: httpx2.Request) -> httpx2.Response:
             raise httpx2.ConnectError("offline")
 
-        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(offline))
-        with patch.object(httpx2, "AsyncClient", factory):
-            async with asyncio.timeout(1), managed_stream(events):
-                await events.start()
-                waiting = asyncio.create_task(events.wait_connected())
-                await asyncio.sleep(0)
-                await events.stop()
-                assert await waiting is False
+        events = make_events(transport=httpx2.MockTransport(offline))
+        async with asyncio.timeout(1), managed_stream(events):
+            await events.start()
+            waiting = asyncio.create_task(events.wait_connected())
+            await asyncio.sleep(0)
+            await events.stop()
+            assert await waiting is False
 
     @pytest.mark.asyncio
     async def test_restart_waits_for_a_new_connection_after_terminal_failure(
         self,
     ) -> None:
-        events = make_events(ReconnectPolicy(max_retries=0))
         online = False
 
         async def body() -> AsyncIterator[bytes]:
@@ -744,14 +739,15 @@ class TestGivingUp:
                 200, headers={"Content-Type": "text/event-stream"}, content=body()
             )
 
-        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond))
-        with patch.object(httpx2, "AsyncClient", factory):
-            async with asyncio.timeout(2), managed_stream(events):
-                with pytest.raises(httpx2.ConnectError):
-                    await events.start(timeout_seconds=1)
-                online = True
+        events = make_events(
+            ReconnectPolicy(max_retries=0), transport=httpx2.MockTransport(respond)
+        )
+        async with asyncio.timeout(2), managed_stream(events):
+            with pytest.raises(httpx2.ConnectError):
                 await events.start(timeout_seconds=1)
-                assert events.connected
+            online = True
+            await events.start(timeout_seconds=1)
+            assert events.connected
 
     @pytest.mark.asyncio
     async def test_stops_retrying_when_the_bridge_rejects_the_key(self) -> None:

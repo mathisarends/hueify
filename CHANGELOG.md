@@ -13,6 +13,14 @@ the entries under a version and date and start a new Unreleased section.
   `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
   Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
 
+### Fixed
+
+- `Hue(transport=...)` carries the event stream as well as REST requests.
+- `ReconnectPolicy` rejects delays and timeouts that are not positive and finite.
+  `initial_backoff=0` used to end the stream after 1,024 failures. Pass a short
+  delay such as `0.1` instead.
+- An event ID that HTTP cannot carry no longer blocks every reconnect.
+
 ## 0.12.0 - 2026-12-12
 
 ### Breaking

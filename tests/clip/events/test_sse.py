@@ -96,7 +96,7 @@ def patched_bridge(
     real_client = httpx2.AsyncClient
 
     def bridge_client(**kwargs: object) -> httpx2.AsyncClient:
-        return real_client(transport=httpx2.MockTransport(respond), **kwargs)
+        return real_client(**{**kwargs, "transport": httpx2.MockTransport(respond)})
 
     with patch.object(httpx2, "AsyncClient", side_effect=bridge_client):
         yield sent
@@ -397,6 +397,25 @@ class TestRunOnce:
             await stream.run_once()
 
         assert sent[-1].headers["Last-Event-ID"] == "42"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event_id", ["42\u00e4", "42 ", "4\x012"])
+    async def test_an_id_that_fits_in_no_header_starts_a_fresh_subscription(
+        self, event_id: str
+    ) -> None:
+        stream, _, _ = make_stream()
+        unusable = make_sse([{"data": [make_raw_event()]}], event_id=event_id)
+        usable = make_sse([{"data": [make_raw_event()]}], event_id="84")
+
+        with patched_bridge([make_sse([], event_id="42"), unusable]):
+            await stream.run_once()
+        with patched_bridge([usable]) as fresh:
+            await stream.run_once()
+        with patched_bridge() as resumed:
+            await stream.run_once()
+
+        assert "Last-Event-ID" not in fresh[-1].headers
+        assert resumed[-1].headers["Last-Event-ID"] == "84"
 
     @pytest.mark.asyncio
     async def test_discards_resume_id_after_attempt_fails_without_an_event(

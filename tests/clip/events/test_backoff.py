@@ -1,6 +1,8 @@
 import random
 from unittest.mock import patch
 
+import pytest
+
 from hueify import ReconnectPolicy
 from hueify.clip.events.backoff import Backoff
 
@@ -65,3 +67,50 @@ class TestBackoff:
         delays = [backoff.next_delay() for _ in range(5000)]
 
         assert max(delays) <= 8.0
+
+    def test_a_tiny_first_delay_climbs_to_the_ceiling(self) -> None:
+        policy = ReconnectPolicy(initial_backoff=5e-324, max_backoff=8.0)
+        backoff = Backoff(policy)
+
+        delays = [backoff.next_delay() for _ in range(5000)]
+
+        assert 4.0 <= delays[-1] <= 8.0
+
+
+class TestReconnectPolicy:
+    @pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), float("nan")])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "initial_backoff",
+            "max_backoff",
+            "connect_timeout_seconds",
+            "read_timeout_seconds",
+        ],
+    )
+    def test_refuses_delays_that_cannot_pace_a_reconnect(
+        self, name: str, value: float
+    ) -> None:
+        with pytest.raises(ValueError, match=f"{name} must be a positive number"):
+            ReconnectPolicy(**{name: value})
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("backoff_factor", 0.5),
+            ("healthy_after", -1.0),
+            ("healthy_after", float("nan")),
+        ],
+    )
+    def test_refuses_a_shrinking_backoff_and_a_negative_uptime(
+        self, name: str, value: float
+    ) -> None:
+        with pytest.raises(ValueError, match=name):
+            ReconnectPolicy(**{name: value})
+
+    def test_accepts_the_shortest_useful_settings(self) -> None:
+        policy = ReconnectPolicy(
+            initial_backoff=0.001, backoff_factor=1, healthy_after=0, max_retries=0
+        )
+
+        assert policy.initial_backoff == 0.001

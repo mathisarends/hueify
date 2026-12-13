@@ -1,3 +1,4 @@
+import math
 import random
 from dataclasses import dataclass
 
@@ -26,6 +27,19 @@ class ReconnectPolicy:
     max_retries: int | None = None
 
     def __post_init__(self) -> None:
+        positive = {
+            "initial_backoff": self.initial_backoff,
+            "max_backoff": self.max_backoff,
+            "connect_timeout_seconds": self.connect_timeout_seconds,
+            "read_timeout_seconds": self.read_timeout_seconds,
+        }
+        for name, value in positive.items():
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(f"{name} must be a positive number of seconds")
+        if not (math.isfinite(self.backoff_factor) and self.backoff_factor >= 1):
+            raise ValueError("backoff_factor must be a number of at least 1")
+        if not (math.isfinite(self.healthy_after) and self.healthy_after >= 0):
+            raise ValueError("healthy_after must be a non-negative number of seconds")
         limit = self.max_retries
         if limit is not None and (type(limit) is not int or limit < 0):
             raise ValueError("max_retries must be a non-negative integer or None")
@@ -36,18 +50,14 @@ class Backoff:
 
     def __init__(self, policy: ReconnectPolicy) -> None:
         self._policy = policy
-        self._attempt = 0
+        self._ceiling = min(policy.initial_backoff, policy.max_backoff)
 
     def reset(self) -> None:
-        self._attempt = 0
+        self._ceiling = min(self._policy.initial_backoff, self._policy.max_backoff)
 
     def next_delay(self) -> float:
-        ceiling = min(
-            self._policy.initial_backoff * self._policy.backoff_factor**self._attempt,
-            self._policy.max_backoff,
+        ceiling = self._ceiling
+        self._ceiling = min(
+            ceiling * self._policy.backoff_factor, self._policy.max_backoff
         )
-        # Stop climbing once the ceiling is saturated - further increments would
-        # not change the result but would eventually overflow the float power.
-        if ceiling < self._policy.max_backoff:
-            self._attempt += 1
         return ceiling / 2 + random.uniform(0, ceiling / 2)

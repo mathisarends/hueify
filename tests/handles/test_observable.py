@@ -3,12 +3,12 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from functools import partial
 from typing import assert_type
 from uuid import UUID
 
 import httpx2
 import pytest
+import pytest_asyncio
 
 from hueify import (
     EventOverflowError,
@@ -24,6 +24,8 @@ from hueify import (
 
 @dataclass(slots=True)
 class EventSource:
+    """The event stream of a bridge whose REST side stays silent."""
+
     chunks: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
     requests: list[httpx2.Request] = field(default_factory=list)
     status: int = 200
@@ -34,6 +36,7 @@ class EventSource:
         self.chunks.put_nowait(f"data: {msg}\n\n".encode())
 
     def respond(self, request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/eventstream/clip/v2"
         self.requests.append(request)
         return httpx2.Response(
             self.status,
@@ -47,14 +50,15 @@ class EventSource:
 
 
 @pytest.fixture
-def sse(monkeypatch, hue) -> EventSource:
-    # Construct the REST client first. Only the SSE client uses this transport.
-    source = EventSource()
-    factory = partial(
-        httpx2.AsyncClient, transport=httpx2.MockTransport(source.respond)
-    )
-    monkeypatch.setattr(httpx2, "AsyncClient", factory)
-    return source
+def sse() -> EventSource:
+    return EventSource()
+
+
+@pytest_asyncio.fixture
+async def hue(sse: EventSource) -> AsyncIterator[Hue]:
+    transport = httpx2.MockTransport(sse.respond)
+    async with Hue("192.0.2.1", "a" * 40, transport=transport) as client:
+        yield client
 
 
 @pytest.mark.asyncio
@@ -202,29 +206,23 @@ async def test_close_releases_pending_iterator(hue: Hue, sse: EventSource) -> No
 
 @pytest.mark.asyncio
 async def test_slow_consumer_is_told_to_resync_without_blocking_others(
-    monkeypatch,
+    sse: EventSource,
 ) -> None:
-    source = EventSource()
+    transport = httpx2.MockTransport(sse.respond)
     async with (
         asyncio.timeout(2),
-        Hue("192.0.2.1", "a" * 40, event_queue_size=1) as client,
+        Hue("192.0.2.1", "a" * 40, event_queue_size=1, transport=transport) as client,
+        aclosing(client.lights.watch()) as slow,
+        aclosing(client.watch()) as fast,
     ):
-        factory = partial(
-            httpx2.AsyncClient, transport=httpx2.MockTransport(source.respond)
-        )
-        monkeypatch.setattr(httpx2, "AsyncClient", factory)
-        async with (
-            aclosing(client.lights.watch()) as slow,
-            aclosing(client.watch()) as fast,
-        ):
-            source.send(1)
-            await asyncio.gather(anext(slow), anext(fast))
-            source.send(2)
-            assert (await anext(fast)).id == UUID(int=2)
-            source.send(3)
-            assert (await anext(fast)).id == UUID(int=3)
-            assert (await anext(slow)).id == UUID(int=2)
-            with pytest.raises(EventOverflowError):
-                await anext(slow)
-            source.send(4)
-            assert (await anext(fast)).id == UUID(int=4)
+        sse.send(1)
+        await asyncio.gather(anext(slow), anext(fast))
+        sse.send(2)
+        assert (await anext(fast)).id == UUID(int=2)
+        sse.send(3)
+        assert (await anext(fast)).id == UUID(int=3)
+        assert (await anext(slow)).id == UUID(int=2)
+        with pytest.raises(EventOverflowError):
+            await anext(slow)
+        sse.send(4)
+        assert (await anext(fast)).id == UUID(int=4)
