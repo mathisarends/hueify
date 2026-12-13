@@ -1,8 +1,10 @@
 """The catalog of every CLIP v2 resource."""
 
 import ssl
+from contextlib import AsyncExitStack
 from types import TracebackType
-from typing import Self
+from typing import Protocol, Self
+from weakref import WeakSet
 
 import httpx2
 
@@ -17,6 +19,11 @@ from hueify.clip.events import DEFAULT_EVENT_QUEUE_SIZE, EventStream, ReconnectP
 from hueify.clip.http import HttpClient, RawClient
 from hueify.clip.inventory import Inventory
 from hueify.credentials import HueBridgeCredentials
+
+
+class _Session(Protocol):
+    async def close(self) -> None:
+        """Release what the session holds on the bridge. Repeating it is harmless."""
 
 
 class ClipClient:
@@ -40,6 +47,8 @@ class ClipClient:
             credentials, timeout=timeout, verify_ssl=verify_ssl, transport=transport
         )
         self._http = http
+        self._sessions: WeakSet[_Session] = WeakSet()
+        self._closed = False
         self.credentials = credentials
         self.events = EventStream(
             credentials,
@@ -221,8 +230,23 @@ class ClipClient:
     ) -> None:
         await self.close()
 
+    def adopt(self, session: _Session) -> None:
+        """Close the session together with this client, while it can still send."""
+        if self._closed:
+            raise RuntimeError("Cannot open a session after the client has closed")
+        self._sessions.add(session)
+
+    async def application_id(self) -> str | None:
+        """Ask the bridge for the ID it uses in fields such as ``active_streamer``."""
+        return await self._http.application_id()
+
     async def close(self) -> None:
-        try:
-            await self.events.close()
-        finally:
-            await self._http.close()
+        """Close sessions, events and HTTP, even if one of them fails."""
+        self._closed = True
+        sessions = tuple(self._sessions)
+        self._sessions.clear()
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(self._http.close)
+            cleanup.push_async_callback(self.events.close)
+            for session in sessions:
+                cleanup.push_async_callback(session.close)

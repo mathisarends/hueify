@@ -37,6 +37,9 @@ the entries under a version and date and start a new Unreleased section.
 - `stream.set()` and `stream.set_all()` raise once the entertainment sender has failed.
 - `stream.run()` raises if the stream isn't open, another source is running or the
   source is async. It used to return, freeze the first source or never paint.
+- `hue.close()` closes open entertainment streams and releases their areas.
+- An area is released if the bridge started it but the reply got lost, unless another
+  application is streaming to it.
 
 ## 0.12.0 - 2026-12-12
 
