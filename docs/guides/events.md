@@ -23,8 +23,9 @@ All top-level collections and individual handles support `watch()`. An iterator
 subscribes when you start iterating. All subscribers share one connection,
 which stays open until you stop the stream or close the client.
 
-Stopping the stream ends the iteration. If the bridge connection fails and
-retries run out, the iterator delivers queued events before raising the error.
+Stopping the stream or closing the client ends the iteration and discards events
+you haven't read. If the bridge connection fails and retries run out, the iterator
+delivers them before raising the error.
 To leave early, wrap the iterator in
 `async with contextlib.aclosing(desk.watch()) as changes`.
 
@@ -167,23 +168,35 @@ defaults to 10. Delays and timeouts must be positive.
 
 ## Order and backpressure
 
-Events are handled in the order they arrive. All handlers for one event finish before the
-next event begins.
+Iterators and callbacks both see events in the order they arrive, independently of each
+other. Each side holds up to 256 events, or what you pass as `Hue(event_queue_size=512)`.
 
-Up to 256 events wait in a queue. Change this with `Hue(event_queue_size=512)`. When it
-is full, Hueify stops reading until there is space and logs it. Each iterator
-also has a bounded buffer of this capacity. A slow iterator
-drains its pending changes and raises `EventOverflowError` without blocking
-other subscribers. Read current state again before starting a new iterator.
+**Iterators** have a buffer each, for matching events only. One that falls too far behind
+drains its buffer and raises `EventOverflowError`. Read the current state before you
+start a new one.
 
-The queue survives reconnects. After a reconnect, waiting events are handled before your
-connection handlers run, so a callback can reload state after processing queued
-events. Iterators can still hold older buffered events.
+**Callbacks** share one queue. All callbacks for one event finish before the next event
+begins. If the queue is full, Hueify logs it and stops reading from the bridge, which then
+holds up iterators too. The queue survives reconnects: connection handlers run after the
+events from before the outage, so they can safely reload state.
 
-> [!WARNING]
-> Don't wait for a connection handler inside an event handler. The connection handler
-> runs only after the queued event handlers are done, so both would wait forever.
-> Waiting for `hue.events.wait_connected()` is fine.
+A callback must therefore never wait for a later event or for a connection handler. Give
+long work its own task, so that the next event can end it:
+
+```python
+show: asyncio.Task[None] | None = None
+
+
+@hue.buttons.on_change
+async def toggle_show(event: ButtonEvent) -> None:
+    global show
+    if event.button is None or event.button.last_event != "short_release":
+        return
+    if show is None or show.done():
+        show = asyncio.create_task(run_show())
+    else:
+        show.cancel()
+```
 
 ## Stop and restart
 

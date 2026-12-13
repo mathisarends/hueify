@@ -2,7 +2,7 @@ import asyncio
 import logging
 import ssl
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from datetime import datetime
 from typing import overload
 from uuid import UUID
@@ -19,9 +19,10 @@ from hueify.clip.events.connection import (
 from hueify.clip.events.queue import DEFAULT_EVENT_QUEUE_SIZE, EventQueue
 from hueify.clip.events.retry import RetryEvent, RetryHandler, RetrySubscriptions
 from hueify.clip.events.sse import ServerSentEventStream
+from hueify.clip.events.watcher import Watcher
 from hueify.clip.models import HueEvent
 from hueify.credentials import HueBridgeCredentials
-from hueify.errors import EventOverflowError, StreamAuthenticationError
+from hueify.errors import StreamAuthenticationError
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ class EventStream:
         self._queue = EventQueue(self._bus, queue_size)
         self._queue_size = queue_size
         self._closed = False
-        self._connection = StreamConnection(before_open_notify=self._queue.join)
+        self._connection = StreamConnection(on_open=self._record_recovery)
         self._stream = ServerSentEventStream(
             credentials,
             self._queue,
@@ -67,10 +68,9 @@ class EventStream:
             transport=transport,
         )
         # The run that subscribers can join. Earlier ones may still be cleaning up.
-        self._task: asyncio.Task[Exception | None] | None = None
-        self._runs: set[asyncio.Task[Exception | None]] = set()
+        self._task: asyncio.Task[None] | None = None
+        self._runs: set[asyncio.Task[None]] = set()
         self._last_error: Exception | None = None
-        self._connection.on_change(self._clear_error_after_recovery)
 
     @property
     def running(self) -> bool:
@@ -167,51 +167,40 @@ class EventStream:
 
     def ensure_started(self) -> None:
         """Schedule one shared supervisor from a synchronous decorator."""
-        self._supervisor()
+        if self._closed:
+            raise RuntimeError("Cannot subscribe after the client has closed")
+        if self._task is None:
+            loop = asyncio.get_running_loop()
+            self._last_error = None
+            self._connection.begin()
+            self._task = loop.create_task(self._supervise(frozenset(self._runs)))
+            self._runs.add(self._task)
+            self._task.add_done_callback(self._forget)
 
     async def watch[T: HueEvent](
         self,
         resource_type: EventResourceType,
         model: type[T],
-        resource_id: UUID | None = None,
+        resource_id: UUID | Collection[UUID] | None = None,
     ) -> AsyncGenerator[T]:
-        """Subscribe lazily. A slow iterator cannot stall other subscribers."""
-        queue = asyncio.Queue[T](self._queue_size)
-        overflow = False
+        """Subscribe lazily, optionally only to one resource or to several.
 
-        async def receive(event: T) -> None:
-            nonlocal overflow
-            try:
-                queue.put_nowait(event)
-            except asyncio.QueueFull:
-                overflow = True
-                queue.shutdown()
-            except asyncio.QueueShutDown:
-                return
-
-        def finish(_: asyncio.Task[Exception | None]) -> None:
-            queue.shutdown()
-
-        task = self._supervisor()
-        task.add_done_callback(finish)
-        self.on(resource_type, receive, model=model, resource_id=resource_id)
+        Neither a slow iterator nor a busy handler stalls the others.
+        """
+        ids = {resource_id} if isinstance(resource_id, UUID) else resource_id
+        watcher = Watcher(
+            model,
+            resource_type=str(resource_type),
+            resource_ids=ids,
+            capacity=self._queue_size,
+        )
+        self.ensure_started()
+        self._bus.attach(watcher)
         try:
-            while True:
-                try:
-                    event = await queue.get()
-                except asyncio.QueueShutDown:
-                    break
+            async for event in watcher:
                 yield event
-            if overflow:
-                raise EventOverflowError(
-                    "Watch buffer full. Read current state and resubscribe."
-                )
-            if not task.cancelled() and (error := task.result()) is not None:
-                raise error
         finally:
-            self.off(resource_type, receive, resource_id=resource_id)
-            task.remove_done_callback(finish)
-            queue.shutdown(immediate=True)
+            self._bus.detach(watcher)
 
     async def start(self, timeout_seconds: float | None = None) -> None:
         """Start listening in the background; calling twice is harmless.
@@ -221,7 +210,7 @@ class EventStream:
         the wait, so retryable failures still reconnect in the background.
         """
         running = self.running
-        self._supervisor()
+        self.ensure_started()
         if not running:
             await asyncio.sleep(0)
 
@@ -253,41 +242,27 @@ class EventStream:
         finally:
             await self._retry_handlers.close()
 
-    def _supervisor(self) -> asyncio.Task[Exception | None]:
-        if self._closed:
-            raise RuntimeError("Cannot subscribe after the client has closed")
-        if self._task is None:
-            loop = asyncio.get_running_loop()
-            self._last_error = None
-            self._connection.begin()
-            self._task = loop.create_task(self._supervise(frozenset(self._runs)))
-            self._runs.add(self._task)
-            self._task.add_done_callback(self._forget)
-        return self._task
-
-    def _end_run(self) -> None:
-        """Release everyone waiting for a connection, and let the next run begin."""
+    def _end_run(self, error: Exception | None = None) -> None:
+        """Release iterators and connection waiters, and let the next run begin."""
         self._task = None
         self._connection.finish()
+        self._bus.close_watchers(error)
 
-    def _forget(self, run: asyncio.Task[Exception | None]) -> None:
+    def _forget(self, run: asyncio.Task[None]) -> None:
         self._runs.discard(run)
         if self._task is run:
             # Cancelled from outside, for example by a closing event loop.
             self._end_run()
 
-    async def _supervise(
-        self, earlier: frozenset[asyncio.Task[Exception | None]]
-    ) -> Exception | None:
+    async def _supervise(self, earlier: frozenset[asyncio.Task[None]]) -> None:
         if earlier:
             await asyncio.wait(earlier)
         dispatcher = asyncio.create_task(self._queue.run())
         try:
             error = await self._run_until_failure()
             self._last_error = error
-            self._end_run()
+            self._end_run(error)
             await self._queue.join()
-            return error
         finally:
             # Event and connection handlers may wait for each other's cleanup.
             dispatcher.cancel()
@@ -382,7 +357,7 @@ class EventStream:
         else:
             logger.error("Event stream failed unexpectedly", exc_info=error)
 
-    async def _clear_error_after_recovery(self, status: ConnectionStatus) -> None:
-        if status.connected:
-            self._last_error = None
-            self._retries = 0
+    async def _record_recovery(self, announce: Callable[[], Awaitable[None]]) -> None:
+        self._last_error = None
+        self._retries = 0
+        await self._queue.announce_recovery(announce)

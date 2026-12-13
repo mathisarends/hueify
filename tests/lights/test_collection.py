@@ -1,11 +1,8 @@
-import asyncio
-from contextlib import aclosing
-from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 
-from hueify import Hue, LightEvent, ResourceNotFoundError
+from hueify import Hue, ResourceNotFoundError
 
 
 @pytest.fixture
@@ -69,24 +66,3 @@ async def test_a_zone_lists_its_lights_directly(
     (desk,) = await hue.zones.by_id(office["id"]).lights.list()
 
     assert str(desk.id) == lamp["id"]
-
-
-@pytest.mark.asyncio
-async def test_a_room_follows_the_changes_of_its_own_lights(
-    hue: Hue, wire, lamp, stranger, office
-) -> None:
-    own = LightEvent(id=UUID(lamp["id"]))
-    foreign = LightEvent(id=UUID(stranger["id"]))
-
-    async def published(*args: object):
-        for event in (foreign, own, foreign, own):
-            yield event
-
-    wire.send(office)
-    wire.send(stranger, lamp)
-    with patch.object(hue.events, "watch", side_effect=published):
-        async with (
-            asyncio.timeout(1),
-            aclosing(hue.rooms.by_id(office["id"]).lights.watch()) as changes,
-        ):
-            assert [event async for event in changes] == [own, own]

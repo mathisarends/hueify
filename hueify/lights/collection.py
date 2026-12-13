@@ -59,11 +59,12 @@ class GroupLights(Selection[Light, LightState]):
         """Iterate over the changes of every light that is a member right now."""
         lights = await self._fetch()
         members = {light.id for light in lights}
-        changes = self._clip.events.watch(m.ResourceType.LIGHT, m.LightEvent)
+        changes = self._clip.events.watch(
+            m.ResourceType.LIGHT, m.LightEvent, resource_id=members
+        )
         async with aclosing(changes):
             async for event in changes:
-                if event.id in members:
-                    yield event
+                yield event
 
     async def _fetch(self) -> builtins.list[m.Light]:
         group = await self._read_group()
