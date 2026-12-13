@@ -1,5 +1,73 @@
 # Migration guide
 
+## After `v0.12.0`: from callbacks to `watch()`
+
+[`watch()`](guides/events.md) is now the one way to consume events. Callback registration
+still works and raises a `DeprecationWarning`. A later breaking release will remove it.
+
+| Deprecated | Replacement |
+| --- | --- |
+| `@desk.on_change`, `desk.on_change(fn)`, also on collections such as `hue.buttons` | `async for change in desk.watch(): await fn(change)` |
+| `hue.events.on("*", fn)` | `async for change in hue.watch(): await fn(change)` |
+| `hue.events.on("light", fn)` | `async for change in hue.lights.watch(): await fn(change)` |
+| `hue.events.on("contact", fn)` and other types without a handle | [`hue.clip.events.watch("contact", m.ContactEvent)`](guides/events.md#what-an-event-contains) |
+| `hue.events.on_connection_change(fn)` | `async for status in hue.events.watch_connection(): await fn(status)` |
+| `hue.events.on_retry(fn)` | `async for retry in hue.events.watch_retries(): await fn(retry)` |
+| `off_change`, `off`, `off_connection_change`, `off_retry` | Leave the `async with` block, call `aclose()`, or cancel and await the task that iterates |
+| `EventHandler`, `ConnectionHandler`, `RetryHandler` | Annotate your function with the event type, such as `LightEvent`, `ConnectionStatus` or `RetryEvent` |
+
+Registration started the work in the background. A loop needs a task that you own:
+
+```python
+from hueify import Hue, LightEvent
+
+
+async def on_light(change: LightEvent) -> None:
+    print(change.id, change.brightness)
+
+
+# Previously: hue.lights.on_change(on_light)
+async def follow_lights(hue: Hue) -> None:
+    async for change in hue.lights.watch():
+        await on_light(change)
+
+
+async with Hue() as hue, asyncio.TaskGroup() as tasks:
+    tasks.create_task(follow_lights(hue))
+```
+
+What else changes with the loop:
+
+- If you registered a callback and then waited for `hue.events.start()` before a write,
+  [enter the watch](guides/events.md#subscribe-before-you-trigger-a-change) instead:
+  `async with desk.watch() as changes:`. It waits for the connection as well.
+- An exception in a callback was logged. In a loop it ends your task, so handle it there or
+  let it reach the task's owner.
+- Callbacks for one event finished before the next event began. Separate watches don't wait
+  for each other. This matters if you reload state on reconnect, so follow
+  [this pattern](guides/events.md#reload-state-after-an-outage).
+- `hue.events.on()` needed a separate `start()`. Resource watches connect on their own.
+  `watch_connection()` and `watch_retries()` don't. The first one begins with the current
+  status, where the callback only reported changes.
+
+`watch()` used to return an async generator and now returns a
+[`Watch`](guides/events.md#end-a-watch). `async for`, `anext()`, `aclose()` and
+`contextlib.aclosing()` work as before. Replace the annotation `AsyncGenerator[LightEvent]`
+with `Watch[LightEvent]` from `hueify`, or with `AsyncIterator[LightEvent]`. `asend()` and
+`athrow()` are gone.
+
+While you still use callbacks, these rules apply to them:
+
+- All callbacks share one queue of `event_queue_size` events, counted by
+  `hue.events.pending_events`. When it is full, Hueify stops reading from the bridge, which
+  holds up the watches too.
+- Connection callbacks run after the events from before the outage. An event callback must
+  therefore never wait for a later event or for a connection callback.
+- `stop()` cancels running event callbacks and gives connection callbacks five seconds to
+  return. Called from a callback, it only requests the stop. `wait_connected()` returns
+  `False` at once inside a disconnect callback.
+- Each retry callback keeps the latest 16 retries it has yet to see. `hue.close()` cancels it.
+
 ## From `v0.11.0` to `v0.12.0`
 
 Install with `python -m pip install "hueify>=0.12.0"`. Keep your existing keys.
@@ -82,14 +150,15 @@ payload = await hue.raw.put(f"light/{desk.id}", {"future_setting": None})
 
 ### Events and entertainment
 
-- Replace `hue.on(ResourceType.LIGHT, handler)` with `hue.lights.on_change(handler)`
-  and remove it with `off_change(handler)`. For all resources, iterate over
-  `hue.watch()`. Both connect automatically. Low-level `hue.events.on("*", handler)`
-  requires an explicit `await hue.events.start()`.
+- Replace `hue.on(ResourceType.LIGHT, handler)` with a loop over `hue.lights.watch()`.
+  For all resources, iterate over `hue.watch()`. Both connect automatically. Callbacks
+  such as `hue.lights.on_change(handler)` are
+  [deprecated](#after-v0120-from-callbacks-to-watch).
 - Move `start_stream`, `stop_stream` and connection callbacks to
   [`hue.events`](guides/events.md). Use `await hue.events.start(timeout_seconds=5)`
   to wait for a connection and `await hue.events.stop()` to pause. Closing `Hue` is final.
-- Replace `StreamEvent.RETRY` subscriptions with `hue.events.on_retry(handler)`.
+- Replace `StreamEvent.RETRY` subscriptions with a loop over `hue.events.watch_retries()`,
+  which needs a version after `0.12.0`.
   Rename `delay`, `connect_timeout` and `read_timeout` with the suffix `_seconds`.
 - Find an area with `area = await hue.entertainment.by_name("TV")`. Check
   `(await area.read()).is_streaming` and use [`async with area.stream(rate=30)`](guides/entertainment.md)

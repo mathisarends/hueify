@@ -1,13 +1,12 @@
 """The client that applications use."""
 
 import ssl
-from collections.abc import AsyncGenerator
 from types import TracebackType
 from typing import Self
 
 import httpx2
 
-from hueify.clip import ClipClient, HueEvent, ReconnectPolicy
+from hueify.clip import ClipClient, HueEvent, ReconnectPolicy, Watch
 from hueify.clip.events import DEFAULT_EVENT_QUEUE_SIZE
 from hueify.credentials import load_credentials
 from hueify.devices import Devices
@@ -31,8 +30,9 @@ class Hue:
     streaming needs ``HUE_CLIENT_KEY``.
 
     Creating a client sends nothing. All handles share its connection, and the
-    first ``watch`` or ``on_change`` opens the one event stream. ``clip`` gives
-    access to resources without a handle, ``raw`` to plain JSON.
+    first ``watch`` opens the one event stream. ``events`` controls and observes
+    that stream. ``clip`` gives access to resources without a handle and to
+    filtered watches, ``raw`` to plain JSON.
     """
 
     def __init__(
@@ -73,7 +73,7 @@ class Hue:
         self.light_level_sensors = LightLevelSensors(clip)
         self.entertainment = EntertainmentAreas(clip)
 
-    def watch(self) -> AsyncGenerator[HueEvent]:
+    def watch(self) -> Watch[HueEvent]:
         """Iterate over the changes of every resource on the bridge."""
         return self.events.watch("*", HueEvent)
 

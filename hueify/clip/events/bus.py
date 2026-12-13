@@ -1,11 +1,12 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import cast, overload
 from uuid import UUID
 
 from hueify.clip.events.callbacks import CallbackContext
+from hueify.clip.events.subscription import Subscription
 from hueify.clip.events.watcher import Watcher
 from hueify.clip.models import HueEvent, ResourceType
 
@@ -35,7 +36,7 @@ class EventBus:
 
     def __init__(self) -> None:
         self._subscriptions: dict[str, list[_Subscription]] = {}
-        self._watchers: list[Watcher] = []
+        self._watchers: tuple[Watcher, ...] = ()
         self._callbacks = CallbackContext()
 
     @property
@@ -99,15 +100,33 @@ class EventBus:
                 subscriptions.remove(subscription)
                 return
 
-    def attach(self, watcher: Watcher) -> None:
-        self._watchers.append(watcher)
+    def watch[T: HueEvent](
+        self,
+        resource_type: EventResourceType,
+        model: type[T],
+        *,
+        resource_ids: Collection[UUID] | None,
+        capacity: int,
+    ) -> Watcher[T]:
+        """Buffer matching events from now on, until the watcher ends."""
+        watcher = Watcher(
+            model,
+            resource_type=str(resource_type),
+            resource_ids=resource_ids,
+            capacity=capacity,
+            on_end=self._remove,
+        )
+        self._watchers = (*self._watchers, watcher)
+        return watcher
 
-    def detach(self, watcher: Watcher) -> None:
-        self._watchers.remove(watcher)
+    def open_watchers(self) -> None:
+        for watcher in self._watchers:
+            watcher.open()
 
     def close_watchers(self, error: Exception | None = None) -> None:
+        """Raise the error after the buffered events, or discard them without one."""
         for watcher in self._watchers:
-            watcher.close(error)
+            watcher.end(error, discard=error is None)
 
     def offer(self, event: HueEvent) -> None:
         for watcher in self._watchers:
@@ -129,6 +148,11 @@ class EventBus:
             if isinstance(result, Exception):
                 logger.error("Handler failed for %s: %s", event.type, result)
         return event
+
+    def _remove(self, ended: Subscription) -> None:
+        self._watchers = tuple(
+            watcher for watcher in self._watchers if watcher is not ended
+        )
 
     def _handlers(self, event: HueEvent) -> list[EventHandler[HueEvent]]:
         subscriptions = (

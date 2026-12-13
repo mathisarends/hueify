@@ -23,6 +23,9 @@ from hueify.credentials import HueBridgeCredentials
 
 from .streams import managed_stream
 
+# The callbacks stay tested until they are removed.
+pytestmark = pytest.mark.filterwarnings("ignore:.*Callbacks will be removed")
+
 # Keeps the supervisor's backoff below a millisecond so tests stay fast.
 INSTANT_RETRY = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
 

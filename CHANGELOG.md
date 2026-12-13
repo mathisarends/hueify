@@ -7,16 +7,34 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Deprecated
+
+- Callback registration and removal: `on_change`, `off_change` and the `on`, `off`,
+  `on_connection_change`, `off_connection_change`, `on_retry` and `off_retry` methods of
+  `hue.events`. They still work and raise a `DeprecationWarning`. A later breaking release
+  will remove them together with `EventHandler`, `ConnectionHandler` and `RetryHandler`.
+  See [how to replace them with `watch()`](docs/migration.md#after-v0120-from-callbacks-to-watch).
+
 ### Added
 
 - `await hue.home.off()` switches off every light of the bridge with one request,
   including lights without a room. `hue.home` takes the same commands as a room.
+- Enter a watch to subscribe before you trigger a change. `async with desk.watch() as changes`
+  waits for the connection, receives changes that arrive during the next command and
+  ends the subscription with the block.
+- `hue.events.watch_connection()` follows the connection, beginning with its current status.
+  `hue.events.watch_retries()` follows retries of the event stream and of entertainment
+  handshakes, without opening the event stream.
+- `hue.clip.events.watch()` accepts an async function that looks up the IDs to follow.
 - Use `hue.groups` to list, find, read and watch rooms and zones together.
   `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
   Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
 
 ### Changed
 
+- `watch()` returns a `Watch` instead of an async generator. `async for`, `anext()`,
+  `aclose()` and `contextlib.aclosing()` work as before. Replace `AsyncGenerator[LightEvent]`
+  annotations with `Watch[LightEvent]`, imported from `hueify`.
 - Iterators receive events as they arrive instead of after the callbacks for earlier
   events. A change can now reach a `watch()` loop before an `on_change` handler.
 

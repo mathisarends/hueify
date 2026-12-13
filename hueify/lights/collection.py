@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import aclosing
+from collections.abc import Awaitable, Callable, Sequence
+from uuid import UUID
 
-from hueify.clip import ClipClient
+from hueify.clip import ClipClient, Watch
 from hueify.clip import models as m
 from hueify.handles import Collection, Selection, exact_match, results
 from hueify.lights.light import Light
@@ -55,16 +55,18 @@ class GroupLights(Selection[Light, LightState]):
         lights = await self._fetch()
         return [LightState.from_light(light) for light in lights]
 
-    async def watch(self) -> AsyncGenerator[m.LightEvent]:
-        """Iterate over the changes of every light that is a member right now."""
-        lights = await self._fetch()
-        members = {light.id for light in lights}
-        changes = self._clip.events.watch(
-            m.ResourceType.LIGHT, m.LightEvent, resource_id=members
+    def watch(self) -> Watch[m.LightEvent]:
+        """Iterate over the changes of every light that is a member at the start.
+
+        The watch looks the members up once, when you enter it or start iterating.
+        """
+        return self._clip.events.watch(
+            m.ResourceType.LIGHT, m.LightEvent, resource_id=self._member_ids
         )
-        async with aclosing(changes):
-            async for event in changes:
-                yield event
+
+    async def _member_ids(self) -> set[UUID]:
+        lights = await self._fetch()
+        return {light.id for light in lights}
 
     async def _fetch(self) -> builtins.list[m.Light]:
         group = await self._read_group()

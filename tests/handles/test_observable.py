@@ -1,8 +1,6 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from dataclasses import dataclass, field
 from typing import assert_type
 from uuid import UUID
 
@@ -20,38 +18,14 @@ from hueify import (
     ReconnectPolicy,
     RoomEvent,
     StreamAuthenticationError,
+    Watch,
     ZoneEvent,
 )
 
+from ..clip.events.streams import EventSource
 
-@dataclass(slots=True)
-class EventSource:
-    """The event stream of a bridge whose REST side stays silent."""
-
-    chunks: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
-    requests: list[httpx2.Request] = field(default_factory=list)
-    status: int = 200
-
-    def send(self, number: int, kind: str = "light") -> None:
-        change = {"id": str(UUID(int=number)), "type": kind}
-        msg = json.dumps([{"type": "update", "data": [change]}])
-        self.chunks.put_nowait(f"data: {msg}\n\n".encode())
-
-    def respond(self, request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/eventstream/clip/v2"
-        self.requests.append(request)
-        return httpx2.Response(
-            self.status,
-            headers={"Content-Type": "text/event-stream"},
-            content=self.body(),
-        )
-
-    def disconnect(self) -> None:
-        self.chunks.put_nowait(b"")
-
-    async def body(self) -> AsyncIterator[bytes]:
-        while chunk := await self.chunks.get():
-            yield chunk
+# The callbacks stay tested until they are removed.
+pytestmark = pytest.mark.filterwarnings("ignore:.*Callbacks will be removed")
 
 
 async def catch_up(seen: list, count: int) -> None:
@@ -107,6 +81,102 @@ async def test_shared_stream_filters_and_releases_iterators(
     assert hue.events.running
     await hue.close()
     assert not hue.events.running
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [False, True])
+async def test_an_entered_watch_sees_a_change_that_arrives_during_the_write(
+    sse: EventSource, connected: bool
+) -> None:
+    writes: list[str] = []
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return sse.respond(request)
+        writes.append(request.url.path)
+        sse.send(1)
+        while hue.events.last_event_at is None:
+            await asyncio.sleep(0)
+        return httpx2.Response(200, json={"data": [], "errors": []})
+
+    transport = httpx2.MockTransport(respond)
+    async with (
+        asyncio.timeout(2),
+        Hue("192.0.2.1", "a" * 40, transport=transport) as hue,
+    ):
+        desk = hue.lights.by_id(UUID(int=1))
+        if connected:
+            await hue.events.start(timeout_seconds=1)
+        assert hue.events.connected is connected
+
+        async with desk.watch() as changes:
+            assert_type(changes, Watch[LightEvent])
+            assert hue.events.connected
+            await desk.on()
+            assert writes == [f"/clip/v2/resource/light/{desk.id}"]
+            change = assert_type(await anext(changes), LightEvent)
+            assert change.operation == "update"
+
+            # The next change is a new one, so the first did not arrive twice.
+            repeated = asyncio.create_task(anext(changes))
+            await asyncio.sleep(0)
+            assert not repeated.done()
+            sse.send(1)
+            assert (await repeated).id == desk.id
+        assert len(sse.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failing_consumer_reaches_its_owner_and_spares_the_client(
+    hue: Hue, sse: EventSource
+) -> None:
+    handled: list[UUID] = []
+
+    async def watch_lights() -> None:
+        async for change in hue.lights.watch():
+            handled.append(change.id)
+
+    async def watch_buttons() -> None:
+        async for _ in hue.buttons.watch():
+            while not handled:
+                await asyncio.sleep(0)
+            raise ValueError("The show failed")
+
+    async with asyncio.timeout(2):
+        with pytest.raises(ExceptionGroup) as caught:
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(watch_buttons())
+                tasks.create_task(watch_lights())
+                sse.send(1, "button")
+                sse.send(2, "light")
+
+        assert caught.group_contains(ValueError, match="The show failed")
+        assert handled == [UUID(int=2)]
+        async with hue.lights.watch() as lights:
+            sse.send(3)
+            assert (await anext(lights)).id == UUID(int=3)
+    assert len(sse.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_callbacks_warn_at_the_line_that_uses_them(hue: Hue) -> None:
+    async def receive(_: object) -> None:
+        """Never called: the bridge stays silent."""
+
+    uses = [
+        lambda: hue.lights.on_change(receive),
+        lambda: hue.lights.off_change(receive),
+        lambda: hue.events.on("light", receive),
+        lambda: hue.events.off("light", receive),
+        lambda: hue.events.on_connection_change(receive),
+        lambda: hue.events.off_connection_change(receive),
+        lambda: hue.events.on_retry(receive),
+        lambda: hue.events.off_retry(receive),
+    ]
+    with pytest.warns(DeprecationWarning, match="will be removed") as warned:
+        for use in uses:
+            use()
+    assert [warning.filename for warning in warned] == [__file__] * len(uses)
 
 
 @pytest.mark.asyncio

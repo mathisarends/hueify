@@ -86,8 +86,8 @@ have `activate()` and `deactivate()`.
 
 ## Follow a room
 
-`office.lights.watch()` follows the lights present when iteration starts. If the
-membership changes, start a new iterator. `office.watch()` reports changes to the
+`office.lights.watch()` follows the lights present when the watch starts. If the
+membership changes, call `watch()` again. `office.watch()` reports changes to the
 room itself, including membership and name changes. See [events](events.md).
 
 ## Good to know

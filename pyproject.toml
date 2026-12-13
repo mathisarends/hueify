@@ -68,3 +68,10 @@ include = [
 [tool.ty.rules]
 # Every CLIP model narrows the resource type of its base to one literal.
 incompatible-mutable-override = "ignore"
+
+[[tool.ty.overrides]]
+# The callbacks stay tested until they are removed.
+include = ["tests/handles/test_observable.py"]
+
+[tool.ty.overrides.rules]
+deprecated = "ignore"

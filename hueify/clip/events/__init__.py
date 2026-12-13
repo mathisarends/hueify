@@ -6,6 +6,7 @@ from hueify.clip.events.connection import ConnectionHandler, ConnectionStatus
 from hueify.clip.events.queue import DEFAULT_EVENT_QUEUE_SIZE
 from hueify.clip.events.retry import HandshakePhase, RetryEvent, RetryHandler
 from hueify.clip.events.stream import EventStream
+from hueify.clip.events.watch import Watch
 
 __all__ = [
     "DEFAULT_EVENT_QUEUE_SIZE",
@@ -18,4 +19,5 @@ __all__ = [
     "ReconnectPolicy",
     "RetryEvent",
     "RetryHandler",
+    "Watch",
 ]

@@ -10,6 +10,9 @@ from hueify.clip import EventStream
 from hueify.clip.events.retry import RetrySubscriptions
 from hueify.credentials import HueBridgeCredentials
 
+# The callbacks stay tested until they are removed.
+pytestmark = pytest.mark.filterwarnings("ignore:.*Callbacks will be removed")
+
 
 def make_events(limit: int) -> EventStream:
     credentials = HueBridgeCredentials(HUE_BRIDGE_IP="192.0.2.1", HUE_APP_KEY="a" * 40)

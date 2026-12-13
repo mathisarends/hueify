@@ -15,6 +15,9 @@ from hueify.credentials import HueBridgeCredentials
 
 from .streams import managed_stream
 
+# The callbacks stay tested until they are removed.
+pytestmark = pytest.mark.filterwarnings("ignore:.*Callbacks will be removed")
+
 
 def event(number: int) -> LightEvent:
     return LightEvent(id=UUID(int=number))

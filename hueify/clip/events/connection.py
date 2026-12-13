@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from hueify.clip.events.callbacks import CallbackContext
+from hueify.clip.events.notices import Notices
+from hueify.clip.events.watch import Watch
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,7 @@ class StreamConnection:
         self._open_or_finished = asyncio.Event()
         self._on_open = on_open
         self._callbacks = CallbackContext()
+        self._notices: Notices[ConnectionStatus] = Notices()
 
     @property
     def in_handler(self) -> bool:
@@ -62,6 +65,12 @@ class StreamConnection:
             since=self._since,
             last_event_at=self._last_event_at,
         )
+
+    def watch(self) -> Watch[ConnectionStatus]:
+        return self._notices.watch(current=lambda: self.status)
+
+    def close_watches(self) -> None:
+        self._notices.close()
 
     def on_change(self, handler: ConnectionHandler) -> ConnectionHandler:
         self._handlers.append(handler)
@@ -109,6 +118,7 @@ class StreamConnection:
             self._connected = connected
             self._since = _now()
             self._open_or_finished.clear()
+            self._notices.publish(self.status)
 
     async def _announce(self) -> None:
         """Tell the handlers, unless they already know the current state."""

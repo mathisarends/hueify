@@ -105,12 +105,13 @@ separate task:
 
 ```python
 async def report_loss() -> None:
-    ours = (await area.read()).active_streamer
-    async for change in area.watch():
-        if change.is_streaming is False:
-            print("The bridge ended the stream.")
-        elif change.active_streamer not in (None, ours):
-            print("Another app took over.")
+    async with area.watch() as changes:
+        ours = (await area.read()).active_streamer
+        async for change in changes:
+            if change.is_streaming is False:
+                print("The bridge ended the stream.")
+            elif change.active_streamer not in (None, ours):
+                print("Another app took over.")
 
 
 async with area.stream() as stream:

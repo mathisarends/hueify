@@ -18,6 +18,7 @@ from hueify.clip import (
     SceneEvent,
     SmartSceneEvent,
     TemperatureEvent,
+    Watch,
     ZoneEvent,
 )
 from hueify.color import Color
@@ -146,6 +147,7 @@ __all__ = [
     "TemperatureSensors",
     "Tick",
     "UnsupportedCapabilityError",
+    "Watch",
     "Zone",
     "ZoneEvent",
     "Zones",

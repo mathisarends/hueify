@@ -14,8 +14,8 @@ of each script to match your Hue app.
 | [transitions.py](transitions.py) | Fade changes over time instead of jumping to them |
 | [toggle_lights.py](toggle_lights.py) | Flip whatever state a light is in right now |
 | [find_resources.py](find_resources.py) | Exact names, IDs, ambiguous and missing resources |
-| [live_state.py](live_state.py) | React to bridge changes over the event stream |
-| [server_sent_events.py](server_sent_events.py) | Subscribe to light and scene events |
+| [live_state.py](live_state.py) | Read a light and follow its changes without a gap |
+| [server_sent_events.py](server_sent_events.py) | Run several consumers, observe the connection and start a light show with a button |
 | [raw_api.py](raw_api.py) | Combine a typed CLIP v2 write with a raw JSON read |
 | [resource_inventory.py](resource_inventory.py) | Discover all resource types and resolve owner references |
 | [sensors_and_devices.py](sensors_and_devices.py) | Read devices, batteries, temperature and lux; listen to motion events |
