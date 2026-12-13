@@ -46,11 +46,13 @@ class Color:
     xy: ColorXY
     kelvin: int | None = None
 
+    def __post_init__(self) -> None:
+        if self.kelvin is not None:
+            _validate_temperature(self.kelvin, "kelvin")
+
     @classmethod
     def from_rgb(cls, red: int, green: int, blue: int) -> Self:
         """Read channels from 0 to 255, not fractions."""
-        if any(type(channel) is not int for channel in (red, green, blue)):
-            raise ValueError("RGB channels must be integers")
         return cls(_rgb_to_xy((red, green, blue)))
 
     @classmethod
@@ -73,15 +75,13 @@ class Color:
     @classmethod
     def from_kelvin(cls, kelvin: int) -> Self:
         """White light, from warm (2000) to cool (6500)."""
-        if type(kelvin) is not int or kelvin <= 0:
-            raise ValueError(f"A temperature needs positive kelvin, got {kelvin!r}")
+        _validate_temperature(kelvin, "kelvin")
         return cls(_kelvin_to_xy(kelvin), kelvin)
 
     @classmethod
     def from_mirek(cls, mirek: int) -> Self:
         """White light in the unit of the bridge, one million divided by kelvin."""
-        if mirek <= 0:
-            raise ValueError(f"A temperature needs positive mirek, got {mirek!r}")
+        _validate_temperature(mirek, "mirek")
         return cls.from_kelvin(round(1_000_000 / mirek))
 
     @property
@@ -154,6 +154,11 @@ def _xy_to_rgb(xy: ColorXY) -> RGB:
     return (red_out, green_out, blue_out)
 
 
+def _validate_temperature(value: int, unit: str) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"A temperature needs positive {unit}, got {value!r}")
+
+
 def _kelvin_to_xy(kelvin: int) -> ColorXY:
     """Approximate the Planckian locus with the cubic splines of Kim et al."""
     t = 1000 / max(1667, min(kelvin, 25_000))
@@ -205,6 +210,8 @@ def _parse_hex(text: str) -> RGB:
 
 
 def _validated_rgb(rgb: RGB) -> RGB:
+    if any(type(channel) is not int for channel in rgb):
+        raise ValueError("RGB channels must be integers")
     if len(rgb) != 3 or any(not 0 <= channel <= 255 for channel in rgb):
         raise ValueError(f"Invalid RGB color {rgb!r}: expected three values in 0-255")
     return rgb

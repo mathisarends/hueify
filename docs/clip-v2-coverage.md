@@ -9,9 +9,7 @@ from hueify import Hue
 from hueify.clip.models import GroupMetadataUpdate, GroupUpdate
 
 async with Hue() as hue:
-    response = await hue.clip.rooms.list()
-    response.raise_for_errors()
-    office = response.data[0]
+    office = await hue.rooms.by_name("Office")
 
     update = GroupUpdate(metadata=GroupMetadataUpdate(name="Office upstairs"))
     response = await hue.clip.rooms.update(office.id, update)
@@ -33,8 +31,9 @@ async with Hue() as hue:
 - HTTP failures stay `httpx2` exceptions, such as `httpx2.HTTPStatusError`.
 - `update` and `create` take exactly the model listed below. A snapshot, an event or a
   subclass is rejected before anything is sent.
-- Request models reject unknown fields, also in nested objects. Fields left at `None` are
-  not sent. For an explicit JSON `null`, use [raw JSON](#raw-json).
+- Typed requests reject unknown fields, including nested fields. The open
+  `ResourceUpdate` model is the exception. Fields left at `None` are omitted.
+  For an explicit JSON `null`, use [raw JSON](#raw-json).
 - Responses keep fields that Hueify doesn't know. `model_dump(mode="json")` returns them.
 
 Request and response models live in `hueify.clip.models`.
@@ -97,11 +96,14 @@ bridge supports it.
 
 ```python
 inventory = await hue.clip.resources.list()
+inventory.raise_for_errors()
 for resource in inventory.data:
     print(resource.type, resource.id)
 
 response = await hue.clip.lights.get(light_id)
+response.raise_for_errors()
 owner = await hue.clip.resources.get(response.data[0].owner)
+owner.raise_for_errors()
 ```
 
 `resources.list()` returns what the bridge really has, each in its own model.

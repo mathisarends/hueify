@@ -7,56 +7,36 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-12
+
 ### Breaking
 
-The [migration guide](docs/migration.md#from-v0110-to-the-next-release) lists the
-replacement for every removed call.
+- `Hue` replaces `Hueify`. Look up a handle with `await hue.lights.by_name("Desk")`
+  or `hue.lights.by_id(id)`, then call `await desk.on(brightness=60, fade=2)`.
+  Names match exactly after trimming and case folding. Commands raise on failure.
+- `list()` returns handles, `read_all()` returns snapshots. Use `hue.clip` for
+  typed bridge responses and `hue.raw` for JSON. Models live in `hueify.clip.models`.
+- Subscribe with `watch()` or `on_change()`. Manage reconnects through
+  `hue.events` and start entertainment sessions with `area.stream()`.
+- RGB channels, kelvin and mirek require integers.
 
-- `Hue` replaces `Hueify`. You look a resource up once and call its commands:
-  `await desk.on(brightness=60)` instead of `hue.lights.turn_on(light.id, ...)`.
-  Commands raise on bridge errors instead of returning a response to check.
-- Name lookups are exact, apart from case and surrounding spaces. Similar names
-  are no longer accepted.
-- Every namespace moved to a typed endpoint under `hue.clip`. Shortcuts such as
-  `homekit.reset()` are now an `update()` with the request model. `update()`
-  takes exactly the model of its endpoint, not a subclass.
-- `hueify.models` is now `hueify.clip.models`. `hueify.http`, `hueify.sse`,
-  `hueify.resources` and the `*Namespace` classes are gone. The root exports
-  only what an application needs; `Light`, `Room`, `Scene` and others are
-  handles there, not models.
-- `hue.motions`, `hue.temperatures` and `hue.light_levels` are now
-  `hue.motion_sensors`, `hue.temperature_sensors` and `hue.light_level_sensors`.
-- `Color` replaces the conversion functions in `hueify.color`.
-- `hue.events` owns the event stream, including `start()`, `stop()`,
-  `on_connection_change()` and `on_retry()`. `StreamEvent` is gone. Timeouts and
-  delays name their unit, such as `timeout_seconds` and `delay_seconds`.
-- Closing a client closes its event stream for good. Use `hue.events.stop()`
-  for a pause.
-- Entertainment streams start from an area, `area.stream()`, and raise
-  `HueifyError` subclasses instead of `httpx2` exceptions.
+See [Migrating from 0.11.0 to 0.12.0](docs/migration.md#from-v0110-to-v0120) for
+renamed calls, imports and error handling.
 
 ### Added
 
-- Typed handles for lights, rooms, zones, scenes, smart scenes, devices,
-  buttons, sensors and entertainment areas, with `read()`, `watch()` and
-  `on_change()`. Collections read all states at once with `read_all()`.
-- `room.lights` and `room.scenes` find only what belongs to the room, and
-  `room.lights.watch()` follows its lights.
-- `Color` accepts RGB, hex, names, CIE xy, kelvin and mirek, and every command
-  also takes a name, a hex string or an RGB tuple directly.
-- `hue.buttons.by_name("Hall switch", control=2)` picks one button of a switch.
-- `AuthenticationError`, `BridgeConnectionError`, `PartialFailureError` and
-  `UnsupportedCapabilityError`.
-- `hue.raw` sends and returns plain JSON.
-- A slow iterator receives `EventOverflowError` instead of blocking others.
-- CI type-checks the whole package and checks its architecture with Smelt.
+- Scope lights and scenes to a room or zone. Select a switch button by `control`.
+- Pass a `Color`, a name, hex or an RGB tuple to light commands.
+- Slow event iterators raise `EventOverflowError` without blocking other subscribers.
 
 ### Fixed
 
-- Typed writes reject payloads for a different endpoint before sending a
-  request.
-- Reconnecting keeps an explicitly supplied policy even if it evaluates to
-  false.
+- Reading an empty room or zone returns its ID and name, just like `read_all()`.
+- Event iterators deliver queued changes before reporting a terminal connection error.
+- `wait_connected()` returns when the stream stops and checks immediately with a zero timeout.
+- A blank `HUE_CLIENT_KEY` in `.env` no longer blocks clients without entertainment streaming.
+- Typed writes reject mismatched request models before sending them.
+- Reconnects preserve explicitly supplied policies even when they evaluate to false.
 
 ## 0.11.0 - 2026-12-05
 

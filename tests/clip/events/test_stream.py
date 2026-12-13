@@ -1,7 +1,11 @@
 import asyncio
+import json
 import time
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from functools import partial
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -679,6 +683,76 @@ class TestBackoffReset:
 
 
 class TestGivingUp:
+    @pytest.mark.asyncio
+    async def test_final_batch_reaches_watchers_before_the_terminal_error(self) -> None:
+        events = make_events(ReconnectPolicy(max_retries=0))
+        changes = [{"id": str(UUID(int=n)), "type": "light"} for n in range(1, 5)]
+        payload = json.dumps([{"type": "update", "data": changes}])
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                content=f"data: {payload}\n\n",
+            )
+
+        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond))
+        seen: list[int] = []
+        with patch.object(httpx2, "AsyncClient", factory):
+            async with (
+                asyncio.timeout(2),
+                managed_stream(events),
+                aclosing(events.watch("light", LightEvent)) as lights,
+            ):
+                with pytest.raises(ConnectionError, match="exhausted"):
+                    async for light in lights:
+                        seen.append(light.id.int)
+        assert seen == [1, 2, 3, 4]
+
+    @pytest.mark.asyncio
+    async def test_wait_connected_returns_false_when_the_stream_stops(self) -> None:
+        events = make_events()
+
+        def offline(request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("offline")
+
+        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(offline))
+        with patch.object(httpx2, "AsyncClient", factory):
+            async with asyncio.timeout(1), managed_stream(events):
+                await events.start()
+                waiting = asyncio.create_task(events.wait_connected())
+                await asyncio.sleep(0)
+                await events.stop()
+                assert await waiting is False
+
+    @pytest.mark.asyncio
+    async def test_restart_waits_for_a_new_connection_after_terminal_failure(
+        self,
+    ) -> None:
+        events = make_events(ReconnectPolicy(max_retries=0))
+        online = False
+
+        async def body() -> AsyncIterator[bytes]:
+            yield b": connected\n\n"
+            await never_returns()
+
+        async def respond(request: httpx2.Request) -> httpx2.Response:
+            if not online:
+                raise httpx2.ConnectError("offline")
+            await asyncio.sleep(0)
+            return httpx2.Response(
+                200, headers={"Content-Type": "text/event-stream"}, content=body()
+            )
+
+        factory = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond))
+        with patch.object(httpx2, "AsyncClient", factory):
+            async with asyncio.timeout(2), managed_stream(events):
+                with pytest.raises(httpx2.ConnectError):
+                    await events.start(timeout_seconds=1)
+                online = True
+                await events.start(timeout_seconds=1)
+                assert events.connected
+
     @pytest.mark.asyncio
     async def test_stops_retrying_when_the_bridge_rejects_the_key(self) -> None:
         events = make_events(INSTANT_RETRY)

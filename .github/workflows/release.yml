@@ -70,7 +70,7 @@ jobs:
         run: >-
           uv run --no-project --directory "$RUNNER_TEMP"
           --with "$GITHUB_WORKSPACE/dist/"*.whl
-          python -I -c 'from hueify import Hueify'
+          python -I -c 'from hueify import Color, Hue'
       - name: Validate package metadata and description
         run: uvx twine@7.0.0 check --strict dist/*
       - name: Record distribution hashes

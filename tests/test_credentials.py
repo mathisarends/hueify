@@ -121,6 +121,16 @@ class TestHueClientKeyValidation:
 
 
 class TestCredentialSources:
+    def test_blank_client_key_in_dotenv_is_optional(
+        self, without_stored_credentials, tmp_path
+    ):
+        (tmp_path / ".env").write_text(
+            f"HUE_BRIDGE_IP={VALID_IP}\nHUE_APP_KEY={VALID_APP_KEY}\nHUE_CLIENT_KEY=\n",
+            encoding="utf-8",
+        )
+
+        assert load_credentials().hue_client_key is None
+
     @pytest.mark.parametrize(
         "source, expected_client_key",
         [("environment", None), ("dotenv", VALID_CLIENT_KEY)],

@@ -46,8 +46,9 @@ orange = Color.from_name("orange")
 custom = Color.from_xy(0.5, 0.4)
 ```
 
-Wherever a color is expected, you can also pass a name, a hex string or an RGB tuple:
-`desk.on(color="orange")`. The names are in `hueify.color.NAMED_COLORS`.
+You can also pass a name, a hex string or an RGB tuple directly, as in
+`await desk.on(color="orange")`. RGB channels are integers from 0 to 255.
+The names are in `hueify.color.NAMED_COLORS`.
 
 A `Color` is what a light shows: its CIE coordinate in `xy`, and `kelvin` if it is white. It
 converts to `rgb`, `hex` and `mirek`. It carries no brightness, so dark RGB values keep their
@@ -88,6 +89,7 @@ effects are in the [native model](../clip-v2-coverage.md):
 
 ```python
 response = await hue.clip.lights.get(desk.id)
+response.raise_for_errors()
 print(response.data[0].effects_v2)
 ```
 

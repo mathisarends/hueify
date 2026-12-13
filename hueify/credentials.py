@@ -69,7 +69,7 @@ class HueBridgeCredentials(BaseSettings):
     @field_validator("hue_client_key")
     @classmethod
     def validate_client_key(cls, value: str | None) -> str | None:
-        if value is None:
+        if value is None or not value.strip():
             return None
         if not re.fullmatch(r"[0-9a-fA-F]{32}", value.strip()):
             raise ValueError(
