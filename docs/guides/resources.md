@@ -25,6 +25,7 @@ can put them in a set or use them as dictionary keys.
 | --- | --- | --- |
 | `lights` | `Light` | `LightState` |
 | `rooms`, `zones` | `Room`, `Zone` | `GroupState` |
+| [`groups`](rooms-and-scenes.md#work-with-rooms-and-zones-together) | `Room` or `Zone` | `GroupState` |
 | `scenes`, `smart_scenes` | `Scene`, `SmartScene` | `Scene`, `SmartScene` from `hueify.clip.models` |
 | `devices` | `Device` | `Device` |
 | `motion_sensors` | `MotionSensor` | `Motion`, with `detected` |
@@ -34,6 +35,9 @@ can put them in a set or use them as dictionary keys.
 | `entertainment` | `EntertainmentArea` | `EntertainmentConfiguration` |
 
 Everything but lights and groups returns the model of the bridge from `hueify.clip.models`.
+
+Only `hue.groups.by_id()` requires `await`, since it looks up whether the ID
+belongs to a room or a zone.
 
 ## Sensors, buttons and devices
 

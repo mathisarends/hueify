@@ -59,6 +59,7 @@ and `fade` is in seconds.
 | `await hue.lights.read_all()` | Read all light states in one request |
 | `await desk.set(brightness=30)` | Change brightness without switching power |
 | `office = await hue.rooms.by_name("Office")` | Find a room |
+| `await hue.groups.list()` | Get a handle for every room and zone |
 | `await office.activate_scene("Focus")` | Recall a scene in that room |
 | `await office.off(fade=5)` | Fade out the whole room |
 

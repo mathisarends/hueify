@@ -12,6 +12,35 @@ await office.off(fade=3)
 
 Use `hue.zones` the same way.
 
+## Work with rooms and zones together
+
+Use `hue.groups` when you want to show every group in a picker or control a
+group without knowing its kind. You get the same `Room` and `Zone` handles
+as in `hue.rooms` and `hue.zones`. Both inherit from `Group`.
+
+```python
+from hueify import Group
+
+async def welcome(group: Group) -> None:
+    await group.on(brightness=60, fade=2)
+
+for group in await hue.groups.list():
+    print(group.id, group.kind, group.name)
+
+target = await hue.groups.by_name("Downstairs")
+await welcome(target)
+```
+
+If a room and a zone share a name, `by_name()` raises `AmbiguousResourceError`
+with both IDs in `error.candidates`. Use the specific collection if you know
+the kind, or look up a selected ID with `await hue.groups.by_id(group_id)`.
+
+`list()`, `by_name()` and `by_id()` each fetch rooms and zones in two requests.
+The combined `by_id()` needs `await` to determine the kind.
+`hue.rooms.by_id(id)` and `hue.zones.by_id(id)` still work without a request.
+`await hue.groups.read_all()` returns `GroupState` snapshots in the same order
+as `list()` (rooms first, then zones) with one extra request for all light states.
+
 ## Look inside
 
 ```python

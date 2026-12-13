@@ -16,6 +16,7 @@ async with Hue() as hue:
 | `hue.lights.watch()` | All lights |
 | `office.lights.watch()` | Lights in the room or zone when iteration starts |
 | `office.watch()` | The room itself, such as its name or members |
+| `hue.groups.watch()` | All rooms and zones, as `RoomEvent` and `ZoneEvent` (both inherit from `GroupEvent`) |
 | `hue.watch()` | Everything |
 
 All top-level collections and individual handles support `watch()`. An iterator

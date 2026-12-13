@@ -10,7 +10,16 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from hueify import EventOverflowError, Hue, LightEvent, StreamAuthenticationError
+from hueify import (
+    EventOverflowError,
+    GroupEvent,
+    Hue,
+    HueEvent,
+    LightEvent,
+    RoomEvent,
+    StreamAuthenticationError,
+    ZoneEvent,
+)
 
 
 @dataclass(slots=True)
@@ -80,6 +89,53 @@ async def test_shared_stream_filters_and_releases_iterators(
     assert hue.events.running
     await hue.close()
     assert not hue.events.running
+
+
+@pytest.mark.asyncio
+async def test_groups_follow_only_room_and_zone_changes(
+    hue: Hue, sse: EventSource
+) -> None:
+    seen: list[GroupEvent] = []
+
+    @hue.groups.on_change
+    async def receive(event: GroupEvent) -> None:
+        seen.append(event)
+
+    async with asyncio.timeout(2), aclosing(hue.groups.watch()) as changes:
+        sse.send(1, "light")
+        sse.send(2, "room")
+        sse.send(3, "grouped_light")
+        sse.send(4, "zone")
+        room = assert_type(await anext(changes), GroupEvent)
+        zone = await anext(changes)
+        assert isinstance(room, RoomEvent)
+        assert isinstance(zone, ZoneEvent)
+        assert seen == [room, zone]
+        hue.groups.off_change(receive)
+        sse.send(5, "room")
+        assert (await anext(changes)).id == UUID(int=5)
+        assert seen == [room, zone]
+        assert len(sse.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_removing_group_handler_keeps_its_all_events_subscription(
+    hue: Hue, sse: EventSource
+) -> None:
+    seen: list[HueEvent] = []
+
+    async def receive(event: HueEvent) -> None:
+        seen.append(event)
+
+    hue.events.on("*", receive)
+    hue.groups.on_change(receive)
+    hue.groups.off_change(receive)
+    async with asyncio.timeout(2), aclosing(hue.watch()) as changes:
+        sse.send(1, "light")
+        sse.send(2, "zone")
+        light = await anext(changes)
+        zone = await anext(changes)
+        assert seen == [light, zone]
 
 
 @pytest.mark.asyncio

@@ -121,17 +121,20 @@ class GroupedLight(HueResource, LightStateMixin):
     signaling: SignalingState | None = None
 
 
-class _GroupEvent(HueEvent):
+class GroupEvent(HueEvent):
+    """A change to a room or zone."""
+
+    type: Literal[ResourceType.ROOM, ResourceType.ZONE]
     metadata: GroupMetadataUpdate | None = None
     children: list[ResourceReference] | None = None
     services: list[ResourceReference] | None = None
 
 
-class RoomEvent(_GroupEvent):
+class RoomEvent(GroupEvent):
     type: Literal[ResourceType.ROOM] = ResourceType.ROOM
 
 
-class ZoneEvent(_GroupEvent):
+class ZoneEvent(GroupEvent):
     type: Literal[ResourceType.ZONE] = ResourceType.ZONE
 
 

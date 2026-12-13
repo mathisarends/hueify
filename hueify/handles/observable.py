@@ -1,6 +1,7 @@
 """Change events, the same way on collections and on single handles."""
 
 from collections.abc import AsyncGenerator
+from typing import Literal
 from uuid import UUID
 
 from hueify.clip import EventHandler, EventStream
@@ -8,12 +9,12 @@ from hueify.clip.models import HueEvent, ResourceType
 
 
 class Observable[E: HueEvent]:
-    """Follows one resource type, or one resource when an ID is given."""
+    """Follow changes matching a model, optionally scoped to a type or ID."""
 
     def __init__(
         self,
         events: EventStream,
-        kind: ResourceType,
+        kind: ResourceType | Literal["*"],
         model: type[E],
         *,
         resource_id: UUID | None = None,
@@ -41,4 +42,9 @@ class Observable[E: HueEvent]:
 
     def off_change(self, handler: EventHandler[E]) -> None:
         """Stop calling the handler, also if another handle of this ID added it."""
-        self._events.off(self._event_kind, handler, resource_id=self._event_source)
+        self._events.off(
+            self._event_kind,
+            handler,
+            model=self._event_model,
+            resource_id=self._event_source,
+        )

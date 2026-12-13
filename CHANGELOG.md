@@ -7,6 +7,12 @@ the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Added
+
+- Use `hue.groups` to list, find, read and watch rooms and zones together.
+  `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
+  Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
+
 ## 0.12.0 - 2026-12-12
 
 ### Breaking
