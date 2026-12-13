@@ -64,7 +64,8 @@ and `fade` is in seconds.
 | `await office.off(fade=5)` | Fade out the whole room |
 | `await hue.home.off()` | Switch off every light of the bridge |
 
-To react to motion, use the same client and the sensor's device name.
+To react to motion, use the same client and the sensor's device name. Every handle and
+collection has a `watch()`.
 
 ```python
 hall = await hue.rooms.by_name("Hall")

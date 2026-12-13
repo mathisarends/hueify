@@ -185,14 +185,14 @@ class TestOpening:
             )
             rest = httpx2.MockTransport(area.respond)
             async with Hue("127.0.0.1", APP_KEY, CLIENT_KEY, transport=rest) as hue:
-                seen: list[RetryEvent] = []
-
-                @hue.events.on_retry
-                async def record(event: RetryEvent) -> None:
-                    seen.append(event)
-
                 tv = hue.entertainment.by_id(AREA_ID)
-                async with asyncio.timeout(3), tv.stream():
+                async with (
+                    asyncio.timeout(3),
+                    hue.events.watch_retries() as retries,
+                    tv.stream(),
+                ):
+                    seen = [await anext(retries), await anext(retries)]
+                    assert not hue.events.running
                     assert seen == [
                         RetryEvent(
                             source="entertainment",

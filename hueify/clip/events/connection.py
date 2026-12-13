@@ -1,12 +1,10 @@
 import asyncio
-import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from hueify.clip.events.callbacks import CallbackContext
-
-logger = logging.getLogger(__name__)
+from hueify.clip.events.notices import Notices
+from hueify.clip.events.watch import Watch
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,30 +16,16 @@ class ConnectionStatus:
     last_event_at: datetime | None
 
 
-type _Announcement = Callable[[], Awaitable[None]]
-type ConnectionHandler = Callable[[ConnectionStatus], Awaitable[None]]
-
-
 class StreamConnection:
     """Live state of the SSE connection, shared by the stream and its supervisor."""
 
-    def __init__(
-        self, *, on_open: Callable[[_Announcement], Awaitable[None]] | None = None
-    ) -> None:
-        """``on_open`` receives the call that tells the handlers, to make it later."""
+    def __init__(self, *, on_open: Callable[[], None] | None = None) -> None:
         self._connected = False
-        self._announced = False
-        self._announcing = asyncio.Lock()
         self._since = _now()
         self._last_event_at: datetime | None = None
-        self._handlers: list[ConnectionHandler] = []
         self._open_or_finished = asyncio.Event()
         self._on_open = on_open
-        self._callbacks = CallbackContext()
-
-    @property
-    def in_handler(self) -> bool:
-        return self._callbacks.active
+        self._notices: Notices[ConnectionStatus] = Notices()
 
     @property
     def connected(self) -> bool:
@@ -63,21 +47,18 @@ class StreamConnection:
             last_event_at=self._last_event_at,
         )
 
-    def on_change(self, handler: ConnectionHandler) -> ConnectionHandler:
-        self._handlers.append(handler)
-        return handler
+    def watch(self) -> Watch[ConnectionStatus]:
+        return self._notices.watch(current=lambda: self.status)
 
-    def off_change(self, handler: ConnectionHandler) -> None:
-        if handler in self._handlers:
-            self._handlers.remove(handler)
+    def close_watches(self) -> None:
+        self._notices.close()
 
     def record_event(self) -> None:
         self._last_event_at = _now()
 
     async def wait_connected(self, timeout_seconds: float | None = None) -> bool:
-        if self._connected or self.in_handler:
-            # A disconnect callback must return before we can reconnect.
-            return self._connected
+        if self._connected:
+            return True
         try:
             await asyncio.wait_for(self._open_or_finished.wait(), timeout_seconds)
         except TimeoutError:
@@ -89,42 +70,24 @@ class StreamConnection:
 
     def finish(self) -> None:
         """Release waiters when this run opens no further connection."""
-        self._set(connected=False)
+        self.closed()
         self._open_or_finished.set()
 
-    async def opened(self) -> None:
+    def opened(self) -> None:
         self._set(connected=True)
         self._open_or_finished.set()
-        if self._on_open is None:
-            await self._announce()
-        else:
-            await self._on_open(self._announce)
+        if self._on_open is not None:
+            self._on_open()
 
-    async def closed(self) -> None:
+    def closed(self) -> None:
         self._set(connected=False)
-        await self._announce()
 
     def _set(self, *, connected: bool) -> None:
         if self._connected != connected:
             self._connected = connected
             self._since = _now()
             self._open_or_finished.clear()
-
-    async def _announce(self) -> None:
-        """Tell the handlers, unless they already know the current state."""
-        async with self._announcing:
-            if self._announced == self._connected:
-                return
-            self._announced = self._connected
-            status = self.status
-            with self._callbacks.enter():
-                results = await asyncio.gather(
-                    *(handler(status) for handler in self._handlers),
-                    return_exceptions=True,
-                )
-        for result in results:
-            if isinstance(result, Exception):
-                logger.error("Connection handler failed: %s", result)
+            self._notices.publish(self.status)
 
 
 def _now() -> datetime:

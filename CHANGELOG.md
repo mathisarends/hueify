@@ -1,28 +1,91 @@
 # Changelog
 
 All notable changes are recorded here. Record new changes under **Unreleased**
-in the same commit. Mark incompatible changes **Breaking** and link to migration
-instructions in [the migration guide](docs/migration.md). At release time, move
-the entries under a version and date and start a new Unreleased section.
+in the same commit. Mark incompatible changes **Breaking** and describe right here how
+to adapt existing code, so that the guides only cover the current behavior. At release
+time, move the entries under a version and date and start a new Unreleased section.
 
 ## Unreleased
 
+### Breaking
+
+`watch()` is now the only way to receive events. Callback registration is gone.
+
+| Removed | Replacement |
+| --- | --- |
+| `@desk.on_change`, `desk.on_change(fn)`, also on collections such as `hue.buttons` | `async for change in desk.watch(): await fn(change)` |
+| `hue.events.on("*", fn)` | `async for change in hue.watch(): await fn(change)` |
+| `hue.events.on("light", fn)` | `async for change in hue.lights.watch(): await fn(change)` |
+| `hue.events.on("contact", fn)` and other types without a handle | `async for change in hue.clip.events.watch("contact", m.ContactEvent): await fn(change)` with `from hueify.clip import models as m` |
+| `hue.events.on_connection_change(fn)` | `async for status in hue.events.watch_connection(): await fn(status)` |
+| `hue.events.on_retry(fn)` | `async for retry in hue.events.watch_retries(): await fn(retry)` |
+| `off_change`, `off`, `off_connection_change`, `off_retry` | Leave the `async with` block, call `aclose()`, or cancel and await the task that iterates |
+| `hue.events.ensure_started()` | `await hue.events.start()`. Resource watches connect on their own |
+| `EventHandler`, `ConnectionHandler`, `RetryHandler` | Annotate the function with its event type, such as `LightEvent`, `ConnectionStatus` or `RetryEvent` |
+| `AsyncGenerator[LightEvent]` as the type of `watch()` | `Watch[LightEvent]` from `hueify`. `async for`, `anext()`, `aclose()` and `contextlib.aclosing()` still work, `asend()` and `athrow()` don't |
+
+A callback ran in the background. A loop needs a task that your application owns:
+
+```python
+# Before
+async with Hue() as hue:
+    hue.lights.on_change(on_light)
+    hue.buttons.on_change(on_button)
+    await serve()
+
+
+# After
+async def follow_lights(hue: Hue) -> None:
+    async for change in hue.lights.watch():
+        await on_light(change)
+
+
+async def follow_buttons(hue: Hue) -> None:
+    async for change in hue.buttons.watch():
+        await on_button(change)
+
+
+async with Hue() as hue, asyncio.TaskGroup() as tasks:
+    tasks.create_task(follow_lights(hue))
+    tasks.create_task(follow_buttons(hue))
+    tasks.create_task(serve())
+```
+
+Check these differences when you replace a callback:
+
+- **Registered before a write:** a watch subscribes on its first read. Where a callback had to
+  see the effect of the next command, use `async with desk.watch() as changes:` and send the
+  command inside the block. This also replaces `await hue.events.start(...)` before the write.
+- **Exceptions:** an exception in a callback was logged. In a loop it ends the task and reaches
+  its owner, and so do a rejected key and used-up retries. Catch what the loop should survive.
+- **Slow consumers:** a slow callback held up the stream. A watch that falls more than
+  `event_queue_size` events behind raises `EventOverflowError`. Start long work in a separate
+  task, or enter a new watch and read the current state again.
+- **Order:** callbacks for one event finished before the next event began, and connection
+  callbacks ran after earlier events. Separate watches don't wait for each other. If you reload
+  state on reconnect, [cancel and await the old consumer first](docs/guides/events.md#reload-state-after-an-outage).
+- **First status:** `watch_connection()` begins with the current status, which is usually
+  `connected=False`. The callback only reported changes.
+- **`hue.events.pending_events`** now counts the unread events of all resource watches instead of
+  the events waiting for callbacks.
+
 ### Added
 
+- Enter a watch to subscribe before you trigger a change. `async with desk.watch() as changes`
+  waits for the connection, receives changes that arrive during the next command and
+  ends the subscription with the block.
+- `hue.events.watch_connection()` follows the connection, beginning with its current status.
+  `hue.events.watch_retries()` follows retries of the event stream and of entertainment
+  handshakes, without opening the event stream.
+- `hue.clip.events.watch()` accepts an async function that looks up the IDs to follow.
 - `await hue.home.off()` switches off every light of the bridge with one request,
   including lights without a room. `hue.home` takes the same commands as a room.
 - Use `hue.groups` to list, find, read and watch rooms and zones together.
   `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
   Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
 
-### Changed
-
-- Iterators receive events as they arrive instead of after the callbacks for earlier
-  events. A change can now reach a `watch()` loop before an `on_change` handler.
-
 ### Fixed
 
-- A busy callback no longer holds up iterators, their reconnects or their errors.
 - `room.lights.watch()` and `zone.lights.watch()` buffer only events of their own lights.
 - `stop()` and `close()` end iterators at once instead of after their buffered events.
 - `Hue(transport=...)` carries the event stream as well as REST requests.
@@ -30,10 +93,6 @@ the entries under a version and date and start a new Unreleased section.
   `initial_backoff=0` used to end the stream after 1,024 failures. Pass a short
   delay such as `0.1` instead.
 - An event ID that HTTP cannot carry no longer blocks every reconnect.
-- A stalled `on_retry` handler no longer collects one task per retry. Each handler
-  gets its retries in order, and the oldest are dropped if it falls 16 behind.
-- `stop()` and `close()` no longer hang when a connection handler waits for an event
-  handler to clean up. Connection handlers have five seconds to return.
 - `start()` and `watch()` during a running `stop()` open a new connection after the
   cleanup instead of joining the old one. `running` is false once a stop begins.
 - `stream.set()` and `stream.set_all()` raise once the entertainment sender has failed.

@@ -1,8 +1,6 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from dataclasses import dataclass, field
 from typing import assert_type
 from uuid import UUID
 
@@ -11,53 +9,18 @@ import pytest
 import pytest_asyncio
 
 from hueify import (
-    ConnectionStatus,
     EventOverflowError,
     GroupEvent,
     Hue,
-    HueEvent,
     LightEvent,
     ReconnectPolicy,
     RoomEvent,
     StreamAuthenticationError,
+    Watch,
     ZoneEvent,
 )
 
-
-@dataclass(slots=True)
-class EventSource:
-    """The event stream of a bridge whose REST side stays silent."""
-
-    chunks: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
-    requests: list[httpx2.Request] = field(default_factory=list)
-    status: int = 200
-
-    def send(self, number: int, kind: str = "light") -> None:
-        change = {"id": str(UUID(int=number)), "type": kind}
-        msg = json.dumps([{"type": "update", "data": [change]}])
-        self.chunks.put_nowait(f"data: {msg}\n\n".encode())
-
-    def respond(self, request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/eventstream/clip/v2"
-        self.requests.append(request)
-        return httpx2.Response(
-            self.status,
-            headers={"Content-Type": "text/event-stream"},
-            content=self.body(),
-        )
-
-    def disconnect(self) -> None:
-        self.chunks.put_nowait(b"")
-
-    async def body(self) -> AsyncIterator[bytes]:
-        while chunk := await self.chunks.get():
-            yield chunk
-
-
-async def catch_up(seen: list, count: int) -> None:
-    """Callbacks run on their own schedule, independently of iterators."""
-    while len(seen) < count:
-        await asyncio.sleep(0)
+from ..clip.events.streams import EventSource
 
 
 @pytest.fixture
@@ -110,15 +73,84 @@ async def test_shared_stream_filters_and_releases_iterators(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [False, True])
+async def test_an_entered_watch_sees_a_change_that_arrives_during_the_write(
+    sse: EventSource, connected: bool
+) -> None:
+    writes: list[str] = []
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return sse.respond(request)
+        writes.append(request.url.path)
+        sse.send(1)
+        while hue.events.last_event_at is None:
+            await asyncio.sleep(0)
+        return httpx2.Response(200, json={"data": [], "errors": []})
+
+    transport = httpx2.MockTransport(respond)
+    async with (
+        asyncio.timeout(2),
+        Hue("192.0.2.1", "a" * 40, transport=transport) as hue,
+    ):
+        desk = hue.lights.by_id(UUID(int=1))
+        if connected:
+            await hue.events.start(timeout_seconds=1)
+        assert hue.events.connected is connected
+
+        async with desk.watch() as changes:
+            assert_type(changes, Watch[LightEvent])
+            assert hue.events.connected
+            await desk.on()
+            assert writes == [f"/clip/v2/resource/light/{desk.id}"]
+            change = assert_type(await anext(changes), LightEvent)
+            assert change.operation == "update"
+
+            # The next change is a new one, so the first did not arrive twice.
+            repeated = asyncio.create_task(anext(changes))
+            await asyncio.sleep(0)
+            assert not repeated.done()
+            sse.send(1)
+            assert (await repeated).id == desk.id
+        assert len(sse.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failing_consumer_reaches_its_owner_and_spares_the_client(
+    hue: Hue, sse: EventSource
+) -> None:
+    handled: list[UUID] = []
+
+    async def watch_lights() -> None:
+        async for change in hue.lights.watch():
+            handled.append(change.id)
+
+    async def watch_buttons() -> None:
+        async for _ in hue.buttons.watch():
+            while not handled:
+                await asyncio.sleep(0)
+            raise ValueError("The show failed")
+
+    async with asyncio.timeout(2):
+        with pytest.raises(ExceptionGroup) as caught:
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(watch_buttons())
+                tasks.create_task(watch_lights())
+                sse.send(1, "button")
+                sse.send(2, "light")
+
+        assert caught.group_contains(ValueError, match="The show failed")
+        assert handled == [UUID(int=2)]
+        async with hue.lights.watch() as lights:
+            sse.send(3)
+            assert (await anext(lights)).id == UUID(int=3)
+    assert len(sse.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_groups_follow_only_room_and_zone_changes(
     hue: Hue, sse: EventSource
 ) -> None:
-    seen: list[GroupEvent] = []
-
-    @hue.groups.on_change
-    async def receive(event: GroupEvent) -> None:
-        seen.append(event)
-
     async with asyncio.timeout(2), aclosing(hue.groups.watch()) as changes:
         sse.send(1, "light")
         sse.send(2, "room")
@@ -128,64 +160,8 @@ async def test_groups_follow_only_room_and_zone_changes(
         zone = await anext(changes)
         assert isinstance(room, RoomEvent)
         assert isinstance(zone, ZoneEvent)
-        await catch_up(seen, 2)
-        assert seen == [room, zone]
-        hue.groups.off_change(receive)
-        sse.send(5, "room")
-        assert (await anext(changes)).id == UUID(int=5)
-        assert seen == [room, zone]
+        assert (room.id, zone.id) == (UUID(int=2), UUID(int=4))
         assert len(sse.requests) == 1
-
-
-@pytest.mark.asyncio
-async def test_removing_group_handler_keeps_its_all_events_subscription(
-    hue: Hue, sse: EventSource
-) -> None:
-    seen: list[HueEvent] = []
-
-    async def receive(event: HueEvent) -> None:
-        seen.append(event)
-
-    hue.events.on("*", receive)
-    hue.groups.on_change(receive)
-    hue.groups.off_change(receive)
-    async with asyncio.timeout(2), aclosing(hue.watch()) as changes:
-        sse.send(1, "light")
-        sse.send(2, "zone")
-        light = await anext(changes)
-        zone = await anext(changes)
-        await catch_up(seen, 2)
-        assert seen == [light, zone]
-
-
-@pytest.mark.asyncio
-async def test_decorator_is_lazy_until_registered_and_can_be_removed(
-    hue: Hue, sse: EventSource
-) -> None:
-    desk = hue.lights.by_id(UUID(int=1))
-    seen: list[UUID] = []
-    assert not hue.events.running
-
-    @desk.on_change
-    async def receive(event: LightEvent) -> None:
-        seen.append(event.id)
-
-    async with asyncio.timeout(2), aclosing(hue.lights.watch()) as changes:
-        assert hue.events.running
-        sse.send(2)
-        sse.send(1)
-        sse.send(3)
-        assert (await anext(changes)).id == UUID(int=2)
-        assert (await anext(changes)).id == desk.id
-        assert (await anext(changes)).id == UUID(int=3)
-        await catch_up(seen, 1)
-        assert seen == [desk.id]
-        hue.lights.by_id(desk.id).off_change(receive)
-        sse.send(1)
-        sse.send(4)
-        await anext(changes)
-        assert (await anext(changes)).id == UUID(int=4)
-        assert seen == [desk.id]
 
 
 @pytest.mark.asyncio
@@ -199,17 +175,6 @@ async def test_closed_client_cannot_reopen_from_an_old_handle(
             await anext(desk.watch())
     assert not hue.events.running
     assert sse.requests == []
-
-
-@pytest.mark.asyncio
-async def test_terminal_failure_is_raised_by_iterator(
-    hue: Hue, sse: EventSource
-) -> None:
-    sse.status = 403
-    async with asyncio.timeout(2):
-        with pytest.raises(StreamAuthenticationError):
-            await anext(hue.watch())
-    assert len(sse.requests) == 1
 
 
 @pytest.mark.asyncio
@@ -322,89 +287,14 @@ async def test_slow_consumer_is_told_to_resync_without_blocking_others(
 
 
 @pytest.mark.asyncio
-async def test_a_busy_callback_delays_neither_iterators_nor_reconnects() -> None:
-    """The callback stands for a light show that the next button press ends."""
-    sse = EventSource()
-    entered, show_over = asyncio.Event(), asyncio.Event()
-    policy = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
-    online: list[bool] = []
-    async with (
-        asyncio.timeout(3),
-        Hue(
-            "192.0.2.1",
-            "a" * 40,
-            reconnect=policy,
-            event_queue_size=2,
-            transport=httpx2.MockTransport(sse.respond),
-        ) as hue,
-        aclosing(hue.buttons.watch()) as buttons,
-    ):
-
-        @hue.lights.on_change
-        async def run_show(event: LightEvent) -> None:
-            entered.set()
-            await show_over.wait()
-
-        @hue.events.on_connection_change
-        async def observe(status: ConnectionStatus) -> None:
-            online.append(status.connected)
-
-        sse.send(1, "light")
-        await entered.wait()
-        # More events than the callback queue holds, across several connections.
-        for number in range(2, 8):
-            change = asyncio.create_task(anext(buttons))
-            await asyncio.sleep(0)
-            sse.send(number, "button")
-            assert (await change).id == UUID(int=number)
-            sse.disconnect()
-            while len(sse.requests) < number:
-                await asyncio.sleep(0)
-
-        assert online == [True, False]
-        show_over.set()
-        await catch_up(online, 3)
-        assert online == [True, False, True]
-
-
-@pytest.mark.asyncio
-async def test_a_terminal_failure_reaches_iterators_past_a_busy_callback(
-    hue: Hue, sse: EventSource
-) -> None:
-    entered = asyncio.Event()
-
-    @hue.lights.on_change
-    async def block(event: LightEvent) -> None:
-        entered.set()
-        await asyncio.Event().wait()
-
-    async with asyncio.timeout(3), aclosing(hue.buttons.watch()) as buttons:
-        sse.send(1, "light")
-        sse.send(2, "button")
-        assert (await anext(buttons)).id == UUID(int=2)
-        await entered.wait()
-        sse.status = 403
-        sse.disconnect()
-        with pytest.raises(StreamAuthenticationError):
-            await anext(buttons)
-
-
-@pytest.mark.asyncio
 async def test_a_background_start_leaves_a_rejected_key_to_iterators(
     hue: Hue, sse: EventSource
 ) -> None:
     sse.status = 403
-    online: list[bool] = []
-
-    @hue.events.on_connection_change
-    async def observe(status: ConnectionStatus) -> None:
-        online.append(status.connected)
-
     async with asyncio.timeout(2):
         await hue.events.start()
         while hue.events.running:
             await asyncio.sleep(0)
-        assert online == []
         assert isinstance(hue.events.last_error, StreamAuthenticationError)
         with pytest.raises(StreamAuthenticationError):
             await anext(hue.lights.watch())

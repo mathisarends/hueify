@@ -13,10 +13,10 @@ from hueify.clip.endpoints import (
 )
 from hueify.clip.events import (
     ConnectionStatus,
-    EventHandler,
     EventStream,
     ReconnectPolicy,
     RetryEvent,
+    Watch,
 )
 from hueify.clip.http import RawClient
 from hueify.clip.inventory import Inventory
@@ -46,7 +46,6 @@ __all__ = [
     "DeviceEvent",
     "Endpoint",
     "EntertainmentConfigurationEvent",
-    "EventHandler",
     "EventStream",
     "GroupEvent",
     "HueEvent",
@@ -63,6 +62,7 @@ __all__ = [
     "SceneEvent",
     "SmartSceneEvent",
     "TemperatureEvent",
+    "Watch",
     "WritableEndpoint",
     "ZoneEvent",
 ]

@@ -2,23 +2,23 @@ import asyncio
 import logging
 import ssl
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime
-from typing import overload
 from uuid import UUID
 
 import httpx2
 
 from hueify.clip.events.backoff import Backoff, ReconnectPolicy
-from hueify.clip.events.bus import EventBus, EventHandler, EventResourceType
-from hueify.clip.events.connection import (
-    ConnectionHandler,
-    ConnectionStatus,
-    StreamConnection,
+from hueify.clip.events.bus import (
+    DEFAULT_EVENT_QUEUE_SIZE,
+    EventBus,
+    EventResourceType,
 )
-from hueify.clip.events.queue import DEFAULT_EVENT_QUEUE_SIZE, EventQueue
-from hueify.clip.events.retry import RetryEvent, RetryHandler, RetrySubscriptions
+from hueify.clip.events.connection import ConnectionStatus, StreamConnection
+from hueify.clip.events.notices import Notices
+from hueify.clip.events.retry import RetryEvent
 from hueify.clip.events.sse import ServerSentEventStream
+from hueify.clip.events.watch import Watch
 from hueify.clip.events.watcher import Watcher
 from hueify.clip.models import HueEvent
 from hueify.credentials import HueBridgeCredentials
@@ -26,8 +26,7 @@ from hueify.errors import StreamAuthenticationError
 
 logger = logging.getLogger(__name__)
 
-# How long a connection handler may hold up an explicit stop.
-DISCONNECT_GRACE_SECONDS = 5.0
+type _ResourceIds = Collection[UUID] | Callable[[], Awaitable[Collection[UUID]]]
 
 
 class EventStream:
@@ -36,7 +35,7 @@ class EventStream:
     The stream keeps reconnecting through every failure except a rejected
     application key, until it is stopped or the policy's ``max_retries`` runs
     out. Reconnecting cannot replay what the bridge sent while the connection was
-    down, so a handler that keeps its own copy of the bridge state should
+    down, so an application that keeps its own copy of the bridge state should
     re-read that state whenever the connection comes back. ``verify_ssl``
     accepts a boolean or an SSL context for all connection attempts. A custom
     ``transport`` carries them all and stays open for its owner to close.
@@ -52,22 +51,20 @@ class EventStream:
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._policy = policy if policy is not None else ReconnectPolicy()
-        self._retry_handlers = RetrySubscriptions()
+        self._retry_notices: Notices[RetryEvent] = Notices()
         self._retries = 0
-        self._bus = EventBus()
-        self._queue = EventQueue(self._bus, queue_size)
-        self._queue_size = queue_size
+        self._bus = EventBus(queue_size)
         self._closed = False
         self._connection = StreamConnection(on_open=self._record_recovery)
         self._stream = ServerSentEventStream(
             credentials,
-            self._queue,
+            self._bus,
             self._connection,
             self._policy,
             verify_ssl=verify_ssl,
             transport=transport,
         )
-        # The run that subscribers can join. Earlier ones may still be cleaning up.
+        # The run that subscribers can join. Earlier ones may still be disconnecting.
         self._task: asyncio.Task[None] | None = None
         self._runs: set[asyncio.Task[None]] = set()
         self._last_error: Exception | None = None
@@ -92,115 +89,56 @@ class EventStream:
 
     @property
     def pending_events(self) -> int:
-        """Events waiting for handlers, excluding the event currently being handled."""
-        return self._queue.pending
+        """Unread events of all resource watches. One event counts once per watch."""
+        return self._bus.pending
 
     @property
     def last_error(self) -> Exception | None:
         """The latest failure in the current run, or ``None`` after recovery."""
         return None if self.connected else self._last_error
 
-    @overload
-    def on[T: HueEvent](
-        self,
-        resource_type: EventResourceType,
-        handler: EventHandler[T],
-        *,
-        model: type[HueEvent] = HueEvent,
-        resource_id: UUID | None = None,
-    ) -> EventHandler[T]: ...
-
-    @overload
-    def on[T: HueEvent](
-        self,
-        resource_type: EventResourceType,
-        handler: None = None,
-        *,
-        model: type[HueEvent] = HueEvent,
-        resource_id: UUID | None = None,
-    ) -> Callable[[EventHandler[T]], EventHandler[T]]: ...
-
-    def on[T: HueEvent](
-        self,
-        resource_type: EventResourceType,
-        handler: EventHandler[T] | None = None,
-        *,
-        model: type[HueEvent] = HueEvent,
-        resource_id: UUID | None = None,
-    ) -> EventHandler[T] | Callable[[EventHandler[T]], EventHandler[T]]:
-        """Subscribe to a resource type, or to every type with ``"*"``.
-
-        Works before the stream starts and does not start it. Pass
-        ``resource_id`` to follow one resource.
-        """
-        return self._bus.on(
-            resource_type, handler, model=model, resource_id=resource_id
-        )
-
-    def off[T: HueEvent](
-        self,
-        resource_type: EventResourceType,
-        handler: EventHandler[T],
-        *,
-        model: type[HueEvent] | None = None,
-        resource_id: UUID | None = None,
-    ) -> None:
-        self._bus.off(resource_type, handler, model=model, resource_id=resource_id)
-
-    def on_connection_change(self, handler: ConnectionHandler) -> ConnectionHandler:
-        """Register a handler for connection loss and recovery."""
-        return self._connection.on_change(handler)
-
-    def off_connection_change(self, handler: ConnectionHandler) -> None:
-        self._connection.off_change(handler)
-
-    def on_retry(self, handler: RetryHandler) -> RetryHandler:
-        """Observe upcoming retries of this stream and of entertainment sessions."""
-        return self._retry_handlers.subscribe(handler)
-
-    def off_retry(self, handler: RetryHandler) -> None:
-        self._retry_handlers.unsubscribe(handler)
-
     def report_retry(self, event: RetryEvent) -> None:
-        """Tell the ``on_retry`` handlers without waiting for them."""
-        self._retry_handlers.emit(event)
+        """Let a session of this client add its retries to ``watch_retries()``."""
+        self._retry_notices.publish(event)
 
-    def ensure_started(self) -> None:
-        """Schedule one shared supervisor from a synchronous decorator."""
-        if self._closed:
-            raise RuntimeError("Cannot subscribe after the client has closed")
-        if self._task is None:
-            loop = asyncio.get_running_loop()
-            self._last_error = None
-            self._connection.begin()
-            self._task = loop.create_task(self._supervise(frozenset(self._runs)))
-            self._runs.add(self._task)
-            self._task.add_done_callback(self._forget)
-
-    async def watch[T: HueEvent](
+    def watch[T: HueEvent](
         self,
         resource_type: EventResourceType,
         model: type[T],
-        resource_id: UUID | Collection[UUID] | None = None,
-    ) -> AsyncGenerator[T]:
-        """Subscribe lazily, optionally only to one resource or to several.
+        resource_id: UUID | _ResourceIds | None = None,
+    ) -> Watch[T]:
+        """Follow a resource type, optionally only one resource or several.
 
-        Neither a slow iterator nor a busy handler stalls the others.
+        Subscribing starts the stream. ``async with`` also waits until it is
+        connected. IDs that need a lookup can come from an async function, which
+        runs once per watch. A slow consumer never stalls the others.
         """
-        ids = {resource_id} if isinstance(resource_id, UUID) else resource_id
-        watcher = Watcher(
-            model,
-            resource_type=str(resource_type),
-            resource_ids=ids,
-            capacity=self._queue_size,
-        )
-        self.ensure_started()
-        self._bus.attach(watcher)
-        try:
-            async for event in watcher:
-                yield event
-        finally:
-            self._bus.detach(watcher)
+
+        async def subscribe() -> Watcher[T]:
+            ids = await _resolve(resource_id)
+            self._ensure_started()
+            watcher = self._bus.watch(resource_type, model, resource_ids=ids)
+            if self.connected:
+                watcher.open()
+            return watcher
+
+        return Watch(subscribe)
+
+    def watch_connection(self) -> Watch[ConnectionStatus]:
+        """Follow the connection, beginning with its current status.
+
+        This neither starts the stream nor ends with ``stop()``, so one watch sees
+        the startup, every reconnect and a later restart. Only closing the client
+        ends it. A consumer that falls behind misses the oldest changes.
+        """
+        return self._connection.watch()
+
+    def watch_retries(self) -> Watch[RetryEvent]:
+        """Follow upcoming retries of this stream and of entertainment sessions.
+
+        Like ``watch_connection()``, this works without a running stream.
+        """
+        return self._retry_notices.watch()
 
     async def start(self, timeout_seconds: float | None = None) -> None:
         """Start listening in the background; calling twice is harmless.
@@ -210,7 +148,7 @@ class EventStream:
         the wait, so retryable failures still reconnect in the background.
         """
         running = self.running
-        self.ensure_started()
+        self._ensure_started()
         if not running:
             await asyncio.sleep(0)
 
@@ -225,13 +163,13 @@ class EventStream:
         return await self._connection.wait_connected(timeout_seconds)
 
     async def stop(self) -> None:
-        """Stop and await cleanup; callbacks only request their own shutdown."""
+        """End every resource watch and wait until the bridge is disconnected."""
         runs = tuple(self._runs)
         for run in runs:
             if not run.cancelling():
                 run.cancel()
         self._end_run()
-        if runs and not (self._bus.in_handler or self._connection.in_handler):
+        if runs:
             await asyncio.wait(runs)
 
     async def close(self) -> None:
@@ -240,7 +178,20 @@ class EventStream:
         try:
             await self.stop()
         finally:
-            await self._retry_handlers.close()
+            self._connection.close_watches()
+            self._retry_notices.close()
+
+    def _ensure_started(self) -> None:
+        """Schedule the one supervisor that all subscribers share."""
+        if self._closed:
+            raise RuntimeError("Cannot subscribe after the client has closed")
+        if self._task is None:
+            loop = asyncio.get_running_loop()
+            self._last_error = None
+            self._connection.begin()
+            self._task = loop.create_task(self._supervise(frozenset(self._runs)))
+            self._runs.add(self._task)
+            self._task.add_done_callback(self._forget)
 
     def _end_run(self, error: Exception | None = None) -> None:
         """Release iterators and connection waiters, and let the next run begin."""
@@ -257,25 +208,9 @@ class EventStream:
     async def _supervise(self, earlier: frozenset[asyncio.Task[None]]) -> None:
         if earlier:
             await asyncio.wait(earlier)
-        dispatcher = asyncio.create_task(self._queue.run())
-        try:
-            error = await self._run_until_failure()
-            self._last_error = error
-            self._end_run(error)
-            await self._queue.join()
-        finally:
-            # Event and connection handlers may wait for each other's cleanup.
-            dispatcher.cancel()
-            farewell = asyncio.create_task(self._announce_stop())
-            await asyncio.wait((dispatcher, farewell))
-            self._queue.clear()
-
-    async def _announce_stop(self) -> None:
-        try:
-            async with asyncio.timeout(DISCONNECT_GRACE_SECONDS):
-                await self._connection.closed()
-        except TimeoutError:
-            logger.warning("Cancelled a connection handler that held up the stop")
+        error = await self._run_until_failure()
+        self._last_error = error
+        self._end_run(error)
 
     async def _run_until_failure(self) -> Exception:
         try:
@@ -296,7 +231,7 @@ class EventStream:
         while True:
             started = time.monotonic()
             went_quiet = await self._run_connection()
-            await self._connection.closed()
+            self._connection.closed()
 
             if time.monotonic() - started >= self._policy.healthy_after:
                 backoff.reset()
@@ -357,7 +292,17 @@ class EventStream:
         else:
             logger.error("Event stream failed unexpectedly", exc_info=error)
 
-    async def _record_recovery(self, announce: Callable[[], Awaitable[None]]) -> None:
+    def _record_recovery(self) -> None:
         self._last_error = None
         self._retries = 0
-        await self._queue.announce_recovery(announce)
+        self._bus.open_watchers()
+
+
+async def _resolve(
+    resource_id: UUID | _ResourceIds | None,
+) -> Collection[UUID] | None:
+    if isinstance(resource_id, UUID):
+        return {resource_id}
+    if resource_id is None or isinstance(resource_id, Collection):
+        return resource_id
+    return await resource_id()

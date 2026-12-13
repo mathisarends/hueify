@@ -1,5 +1,4 @@
 import json
-from collections.abc import AsyncGenerator
 from typing import assert_type
 from uuid import UUID
 
@@ -9,14 +8,17 @@ import pytest
 import hueify
 from hueify import (
     Color,
+    ConnectionStatus,
     GroupState,
     Hue,
     Light,
     LightState,
     MissingCredentialsError,
     MotionSensor,
+    RetryEvent,
     Room,
     Scene,
+    Watch,
     Zone,
 )
 from hueify.clip import models as m
@@ -61,10 +63,24 @@ async def test_handles_are_typed_and_share_one_session(
     assert_type(hue.zones.by_id(UUID(int=1)), Zone)
     assert_type(hue.scenes.by_id(UUID(int=1)), Scene)
     assert_type(hue.motion_sensors.by_id(UUID(int=1)), MotionSensor)
-    assert_type(hue.motion_sensors.watch(), AsyncGenerator[m.MotionEvent])
-    assert_type(desk.watch(), AsyncGenerator[m.LightEvent])
-    assert_type(hue.lights.watch(), AsyncGenerator[m.LightEvent])
-    assert_type(hue.watch(), AsyncGenerator[m.HueEvent])
+    assert_type(hue.motion_sensors.watch(), Watch[m.MotionEvent])
+    assert_type(desk.watch(), Watch[m.LightEvent])
+    assert_type(hue.lights.watch(), Watch[m.LightEvent])
+    assert_type(room.lights.watch(), Watch[m.LightEvent])
+    assert_type(room.watch(), Watch[m.RoomEvent])
+    assert_type(hue.groups.watch(), Watch[m.GroupEvent])
+    assert_type(hue.buttons.watch(), Watch[m.ButtonEvent])
+    assert_type(
+        hue.entertainment.by_id(UUID(int=1)).watch(),
+        Watch[m.EntertainmentConfigurationEvent],
+    )
+    assert_type(hue.watch(), Watch[m.HueEvent])
+    assert_type(
+        hue.clip.events.watch("grouped_light", m.GroupedLightEvent),
+        Watch[m.GroupedLightEvent],
+    )
+    assert_type(hue.events.watch_connection(), Watch[ConnectionStatus])
+    assert_type(hue.events.watch_retries(), Watch[RetryEvent])
 
     wire.send()
     assert assert_type(await hue.lights.list(), list[Light]) == []

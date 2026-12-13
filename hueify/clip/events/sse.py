@@ -9,8 +9,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from hueify.clip.events.backoff import ReconnectPolicy
 from hueify.clip.events.bus import EventBus
 from hueify.clip.events.connection import StreamConnection
-from hueify.clip.events.queue import EventQueue
-from hueify.clip.models import BRIDGE_READ_CONTEXT, AnyHueEvent, HueEvent
+from hueify.clip.models import BRIDGE_READ_CONTEXT, AnyHueEvent
 from hueify.credentials import HueBridgeCredentials
 from hueify.errors import StreamAuthenticationError
 
@@ -49,7 +48,7 @@ class ServerSentEventStream:
     def __init__(
         self,
         credentials: HueBridgeCredentials,
-        event_bus: EventBus | EventQueue,
+        event_bus: EventBus,
         connection: StreamConnection,
         policy: ReconnectPolicy,
         *,
@@ -86,7 +85,7 @@ class ServerSentEventStream:
             ):
                 _raise_for_status(event_source.response)
                 _raise_for_content_type(event_source.response)
-                await self._connection.opened()
+                self._connection.opened()
                 logger.info("Connected to event stream")
 
                 async for sse in event_source:
@@ -95,7 +94,7 @@ class ServerSentEventStream:
                     if sse.id:
                         resumable = _fits_in_header(sse.id)
                         self._last_event_id = sse.id if resumable else None
-                    await self._handle_sse(sse)
+                    self._handle_sse(sse)
         except httpx2.HTTPStatusError as error:
             # A rejected resume request may need a fresh subscription. Network
             # failures and server outages do not invalidate the last event ID.
@@ -111,7 +110,7 @@ class ServerSentEventStream:
             headers["Last-Event-ID"] = self._last_event_id
         return headers
 
-    async def _handle_sse(self, sse: httpx2.ServerSentEvent) -> None:
+    def _handle_sse(self, sse: httpx2.ServerSentEvent) -> None:
         try:
             messages = _EVENT_MESSAGES.validate_json(sse.data)
         except ValidationError as error:
@@ -134,14 +133,7 @@ class ServerSentEventStream:
                     continue
                 event.operation = message.type
                 event.creationtime = message.creationtime
-                await self._dispatch(event)
-
-    async def _dispatch(self, event: HueEvent) -> None:
-        try:
-            await self._event_bus.dispatch(event)
-        except Exception:
-            # A handler failure must not discard the rest of this SSE message.
-            logger.exception("Error processing event")
+                self._event_bus.offer(event)
 
 
 def _fits_in_header(event_id: str) -> bool:

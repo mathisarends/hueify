@@ -82,14 +82,13 @@ payload = await hue.raw.put(f"light/{desk.id}", {"future_setting": None})
 
 ### Events and entertainment
 
-- Replace `hue.on(ResourceType.LIGHT, handler)` with `hue.lights.on_change(handler)`
-  and remove it with `off_change(handler)`. For all resources, iterate over
-  `hue.watch()`. Both connect automatically. Low-level `hue.events.on("*", handler)`
-  requires an explicit `await hue.events.start()`.
-- Move `start_stream`, `stop_stream` and connection callbacks to
+- Replace `hue.on(ResourceType.LIGHT, handler)` with a loop over `hue.lights.watch()`.
+  For all resources, iterate over `hue.watch()`. Both connect automatically.
+- Move `start_stream` and `stop_stream` to
   [`hue.events`](guides/events.md). Use `await hue.events.start(timeout_seconds=5)`
   to wait for a connection and `await hue.events.stop()` to pause. Closing `Hue` is final.
-- Replace `StreamEvent.RETRY` subscriptions with `hue.events.on_retry(handler)`.
+- Replace `StreamEvent.RETRY` subscriptions and connection callbacks with loops over
+  `hue.events.watch_retries()` and `hue.events.watch_connection()`, available after `0.12.0`.
   Rename `delay`, `connect_timeout` and `read_timeout` with the suffix `_seconds`.
 - Find an area with `area = await hue.entertainment.by_name("TV")`. Check
   `(await area.read()).is_streaming` and use [`async with area.stream(rate=30)`](guides/entertainment.md)

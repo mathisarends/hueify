@@ -1,14 +1,13 @@
-import asyncio
-from collections.abc import Collection
-from typing import Self
+from collections.abc import Callable, Collection
 from uuid import UUID
 
+from hueify.clip.events.subscription import Subscription
 from hueify.clip.models import HueEvent
 from hueify.errors import EventOverflowError
 
 
-class Watcher[T: HueEvent]:
-    """Iterate over matching events, buffered apart from every other subscriber."""
+class Watcher[T: HueEvent](Subscription[T]):
+    """A subscription to matching bridge events, which must not get lost silently."""
 
     def __init__(
         self,
@@ -17,44 +16,25 @@ class Watcher[T: HueEvent]:
         resource_type: str,
         resource_ids: Collection[UUID] | None,
         capacity: int,
+        on_end: Callable[[Subscription[T]], None],
     ) -> None:
+        super().__init__(capacity, on_end=on_end)
         self._model = model
         self._resource_type = resource_type
         self._resource_ids = resource_ids
-        self._events: asyncio.Queue[T] = asyncio.Queue(capacity)
-        self._error: Exception | None = None
 
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> T:
-        try:
-            return await self._events.get()
-        except asyncio.QueueShutDown:
-            if self._error is not None:
-                raise self._error from None
-            raise StopAsyncIteration from None
-
-    def offer(self, event: HueEvent) -> None:
-        """Buffer a matching event, or end the iteration if there is no room."""
-        if not isinstance(event, self._model) or not self._covers(event):
+    def offer(self, item: HueEvent) -> None:
+        """Buffer a matching event, or end the subscription if there is no room."""
+        if not isinstance(item, self._model) or not self._covers(item):
             return
-        try:
-            self._events.put_nowait(event)
-        except asyncio.QueueFull:
-            self.close(
+        if self.full:
+            self.end(
                 EventOverflowError(
                     "Watch buffer full. Read current state and resubscribe."
                 )
             )
-        except asyncio.QueueShutDown:
-            return
-
-    def close(self, error: Exception | None = None) -> None:
-        """Raise the error after the buffered events, or discard them without one."""
-        if self._error is None:
-            self._error = error
-        self._events.shutdown(immediate=error is None)
+        else:
+            super().offer(item)
 
     def _covers(self, event: HueEvent) -> bool:
         return self._resource_type in {"*", str(event.type)} and (
