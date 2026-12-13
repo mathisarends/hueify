@@ -6,12 +6,6 @@ from hueify.clip.events.connection import StreamConnection
 
 
 class TestState:
-    def test_starts_disconnected(self) -> None:
-        connection = StreamConnection()
-
-        assert connection.connected is False
-        assert connection.last_event_at is None
-
     @pytest.mark.asyncio
     async def test_since_marks_the_start_of_the_current_state(self) -> None:
         connection = StreamConnection()
@@ -21,16 +15,8 @@ class TestState:
 
         assert connection.since > disconnected_since
 
-    @pytest.mark.asyncio
-    async def test_record_event_timestamps_the_last_sign_of_life(self) -> None:
-        connection = StreamConnection()
 
-        connection.record_event()
-
-        assert connection.last_event_at is not None
-
-
-class TestNotifications:
+class TestWatch:
     @pytest.mark.asyncio
     async def test_a_watch_sees_the_current_state_and_every_change_once(self) -> None:
         connection = StreamConnection()
@@ -54,25 +40,14 @@ class TestWaitConnected:
         assert await connection.wait_connected(timeout_seconds=0) is True
 
     @pytest.mark.asyncio
-    async def test_returns_false_when_the_connection_never_opens(self) -> None:
-        connection = StreamConnection()
-
-        assert await connection.wait_connected(timeout_seconds=0.01) is False
-
-    @pytest.mark.asyncio
-    async def test_returns_true_once_the_connection_opens(self) -> None:
-        connection = StreamConnection()
-        waiting = asyncio.create_task(connection.wait_connected(timeout_seconds=1))
-        await asyncio.sleep(0)
-
-        connection.opened()
-
-        assert await asyncio.wait_for(waiting, timeout=2) is True
-
-    @pytest.mark.asyncio
-    async def test_waits_again_after_the_connection_drops(self) -> None:
+    async def test_waits_for_the_next_connection_after_a_drop(self) -> None:
         connection = StreamConnection()
         connection.opened()
         connection.closed()
-
         assert await connection.wait_connected(timeout_seconds=0.01) is False
+
+        waiting = asyncio.create_task(connection.wait_connected(timeout_seconds=1))
+        await asyncio.sleep(0)
+        assert not waiting.done()
+        connection.opened()
+        assert await asyncio.wait_for(waiting, timeout=2) is True

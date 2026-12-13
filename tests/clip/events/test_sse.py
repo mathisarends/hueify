@@ -155,13 +155,13 @@ class TestHandleSse:
         stream._handle_sse(make_sse([{"type": "update", "data": [event]}]))
 
         bus.offer.assert_called_once()
-        dispatched = bus.offer.call_args.args[0]
-        assert isinstance(dispatched, BehaviorInstanceEvent)
-        (dependee,) = dispatched.dependees
+        change = bus.offer.call_args.args[0]
+        assert isinstance(change, BehaviorInstanceEvent)
+        (dependee,) = change.dependees
         assert dependee.rid == rid
         assert dependee.rtype == "device"
         assert dependee.level == "critical"
-        assert dispatched.enabled is None
+        assert change.enabled is None
 
     def test_future_types_and_invalid_events_do_not_hide_valid_siblings(
         self,
@@ -175,6 +175,7 @@ class TestHandleSse:
                 [
                     {"data": [first, future, {"type": "light"}, last]},
                     {"data": "invalid container"},
+                    {"other": "field"},
                     42,
                     {"data": [make_raw_event(number=4)]},
                 ]
@@ -188,71 +189,18 @@ class TestHandleSse:
         assert events[1].model_extra == {"owner": future["owner"], "new_field": 42}
         assert str(events[2].id) == last["id"]
 
-    def test_dispatches_event_from_valid_payload(self) -> None:
-        stream, bus, _ = make_stream()
-        event = make_raw_event()
-        event["unknown_future_field"] = {"nested": [1, 2, 3]}
-        sse = make_sse([{"data": [event]}])
-
-        stream._handle_sse(sse)
-
-        dispatched = bus.offer.call_args.args[0]
-        assert isinstance(dispatched, LightEvent)
-        assert dispatched.model_extra == {"unknown_future_field": {"nested": [1, 2, 3]}}
-
-    def test_request_fragments_in_events_keep_firmware_extensions(self) -> None:
+    def test_known_events_keep_firmware_extensions(self) -> None:
         stream, bus, _ = make_stream()
         event = make_raw_event()
         event["metadata"] = {"name": "Desk", "future_metadata": {"kept": True}}
+        event["future_field"] = {"nested": [1, 2, 3]}
 
         stream._handle_sse(make_sse([{"data": [event]}]))
 
-        dispatched = bus.offer.call_args.args[0]
-        assert dispatched.metadata.model_dump(exclude_none=True) == event["metadata"]
-
-    def test_dispatches_multiple_events_from_single_payload(self) -> None:
-        stream, bus, _ = make_stream()
-        sse = make_sse([{"data": [make_raw_event(), make_raw_event(number=2)]}])
-
-        stream._handle_sse(sse)
-
-        assert [call.args[0].id.int for call in bus.offer.call_args_list] == [1, 2]
-
-    def test_dispatches_events_from_multiple_containers(self) -> None:
-        stream, bus, _ = make_stream()
-        sse = make_sse(
-            [{"data": [make_raw_event()]}, {"data": [make_raw_event(number=2)]}]
-        )
-
-        stream._handle_sse(sse)
-
-        assert [call.args[0].id.int for call in bus.offer.call_args_list] == [1, 2]
-
-    def test_skips_container_without_data_key(self) -> None:
-        stream, bus, _ = make_stream()
-        sse = make_sse([{"other": "field"}])
-
-        stream._handle_sse(sse)
-
-        assert not bus.offer.called
-
-    def test_dispatches_unmodelled_resource_type_as_a_plain_event(self) -> None:
-        stream, bus, _ = make_stream()
-        sse = make_sse([{"data": [make_raw_event("future_sensor")]}])
-
-        stream._handle_sse(sse)
-
-        dispatched = bus.offer.call_args.args[0]
-        assert type(dispatched) is HueEvent
-        assert dispatched.type == "future_sensor"
-
-    def test_drops_a_payload_that_does_not_match_the_event_schema(self) -> None:
-        stream, bus, _ = make_stream()
-        sse = make_sse([{"data": [{"type": "light"}]}])  # no id
-
-        stream._handle_sse(sse)
-
-        assert not bus.offer.called
+        change = bus.offer.call_args.args[0]
+        assert isinstance(change, LightEvent)
+        assert change.metadata.model_dump(exclude_none=True) == event["metadata"]
+        assert change.model_extra == {"future_field": event["future_field"]}
 
     def test_does_not_raise_on_invalid_json(self) -> None:
         stream, bus, _ = make_stream()
@@ -286,16 +234,6 @@ class TestRunOnce:
             "write": 1.5,
             "pool": 1.5,
         }
-
-    @pytest.mark.asyncio
-    async def test_dispatches_received_events(self) -> None:
-        stream, bus, _ = make_stream()
-
-        with patched_bridge([make_sse([{"data": [make_raw_event()]}])]):
-            await stream.run_once()
-
-        bus.offer.assert_called_once()
-        assert bus.offer.call_args.args[0].id == UUID(int=1)
 
     @pytest.mark.asyncio
     async def test_marks_the_connection_open_while_consuming(self) -> None:

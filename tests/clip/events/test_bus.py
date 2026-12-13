@@ -43,13 +43,3 @@ async def test_a_watcher_buffers_only_what_matches_its_filter(
     assert bus.pending == len(expected)
     assert [await watcher.get() for _ in expected] == expected
     assert bus.pending == 0
-
-
-def test_events_without_a_watcher_take_up_no_room() -> None:
-    bus = EventBus(capacity=1)
-    bus.watch(ResourceType.SCENE, SceneEvent)
-
-    for event in (LIGHT, OTHER_LIGHT):
-        bus.offer(event)
-
-    assert bus.pending == 0

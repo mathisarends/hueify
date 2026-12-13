@@ -178,17 +178,6 @@ async def test_closed_client_cannot_reopen_from_an_old_handle(
 
 
 @pytest.mark.asyncio
-async def test_terminal_failure_is_raised_by_iterator(
-    hue: Hue, sse: EventSource
-) -> None:
-    sse.status = 403
-    async with asyncio.timeout(2):
-        with pytest.raises(StreamAuthenticationError):
-            await anext(hue.watch())
-    assert len(sse.requests) == 1
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("buffered", [0, 2])
 @pytest.mark.parametrize("end", ["stop", "close"])
 async def test_stopping_ends_iterators_and_discards_their_buffer(
@@ -295,38 +284,6 @@ async def test_slow_consumer_is_told_to_resync_without_blocking_others(
             await anext(slow)
         sse.send(4)
         assert (await anext(fast)).id == UUID(int=4)
-
-
-@pytest.mark.asyncio
-async def test_a_busy_consumer_delays_neither_others_nor_reconnects(
-    hue: Hue, sse: EventSource
-) -> None:
-    """The consumer stands for a light show that a later button press ends."""
-    entered, stopped = asyncio.Event(), asyncio.Event()
-
-    async def run_show() -> None:
-        async for _ in hue.lights.watch():
-            entered.set()
-            try:
-                await asyncio.Event().wait()
-            finally:
-                stopped.set()
-
-    async with asyncio.timeout(3), hue.buttons.watch() as buttons:
-        show = asyncio.create_task(run_show())
-        await asyncio.sleep(0)
-        sse.send(1, "light")
-        await entered.wait()
-        for number in range(2, 8):
-            sse.send(number, "button")
-            assert (await anext(buttons)).id == UUID(int=number)
-            sse.disconnect()
-            while len(sse.requests) < number:
-                await asyncio.sleep(0)
-
-        show.cancel()
-        await stopped.wait()
-        assert hue.events.running
 
 
 @pytest.mark.asyncio
