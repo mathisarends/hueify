@@ -77,18 +77,39 @@ async def on_light(event: LightEvent) -> None:
 Types that Hueify doesn't know yet arrive as `HueEvent` with all their fields. A
 malformed event is logged and skipped; the valid ones next to it still arrive.
 
-## Wait for the connection
+## Notice failures
 
-`await hue.events.start()` returns right away and connects in the background. Pass a
-timeout to wait for the first connection:
+Hueify retries lost connections on its own. A rejected application key or used-up retries
+end the stream for good. Where you hear about that depends on how you listen:
+
+| Call | Reports |
+| --- | --- |
+| `async for change in hue.lights.watch()` | Every final failure, whenever it happens |
+| `await hue.events.start(timeout_seconds=5)` | Failures until the first connection |
+| `await hue.events.start()` | Nothing. It only schedules the connection |
+
+Callbacks don't hear about it either: if the first attempt is rejected, the connection
+never opened, so not even a disconnect is reported. A service that runs for a long time
+should therefore keep an iterator in a task it owns:
 
 ```python
-await hue.events.start(timeout_seconds=5)
+async def follow_lights(hue: Hue) -> None:
+    async for change in hue.lights.watch():
+        print(change.id, change.brightness)
+
+
+async with Hue() as hue, asyncio.TaskGroup() as tasks:
+    tasks.create_task(follow_lights(hue))
+    tasks.create_task(serve())
 ```
 
-- A rejected application key stops the stream and raises `StreamAuthenticationError`.
-- On timeout, the call raises the latest connection error or `TimeoutError`. Remaining
-  retries continue in the background.
+If the bridge rejects the key, the task raises `StreamAuthenticationError` and the group
+ends. An intended `hue.events.stop()` ends the loop without an error.
+
+## Wait for the connection
+
+`await hue.events.start(timeout_seconds=5)` waits for the first connection. On timeout it
+raises the latest connection error or `TimeoutError`, and retries continue in the background.
 
 To wait for a later reconnect, use `await hue.events.wait_connected(timeout_seconds=5)`.
 It returns `False` on timeout or when the stream stops before reconnecting.
