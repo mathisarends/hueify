@@ -185,10 +185,13 @@ events. Iterators can still hold older buffered events.
 > runs only after the queued event handlers are done, so both would wait forever.
 > Waiting for `hue.events.wait_connected()` is fine.
 
-## Stop from inside a handler
+## Stop and restart
 
 `await hue.events.stop()` cancels running handlers, discards waiting events and waits for
-cleanup. Called from an event or connection handler, it only requests the stop and returns
+cleanup. Connection handlers hear about the disconnect meanwhile and have five seconds to
+return. If you call `start()` during the cleanup, the new connection opens right after it.
+
+Called from an event or connection handler, it only requests the stop and returns
 at once. Return from the handler soon after; it may be cancelled at its next `await`.
 
 Runnable scripts: [live_state.py](../../examples/live_state.py) and

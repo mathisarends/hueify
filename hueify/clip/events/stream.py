@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import logging
 import ssl
 import time
@@ -25,6 +24,9 @@ from hueify.credentials import HueBridgeCredentials
 from hueify.errors import EventOverflowError, StreamAuthenticationError
 
 logger = logging.getLogger(__name__)
+
+# How long a connection handler may hold up an explicit stop.
+DISCONNECT_GRACE_SECONDS = 5.0
 
 
 class EventStream:
@@ -64,14 +66,16 @@ class EventStream:
             verify_ssl=verify_ssl,
             transport=transport,
         )
+        # The run that subscribers can join. Earlier ones may still be cleaning up.
         self._task: asyncio.Task[Exception | None] | None = None
+        self._runs: set[asyncio.Task[Exception | None]] = set()
         self._last_error: Exception | None = None
         self._connection.on_change(self._clear_error_after_recovery)
 
     @property
     def running(self) -> bool:
         """Whether the stream is being supervised, connected or reconnecting."""
-        return self._task is not None and not self._task.done()
+        return self._task is not None
 
     @property
     def connected(self) -> bool:
@@ -217,32 +221,13 @@ class EventStream:
         the wait, so retryable failures still reconnect in the background.
         """
         running = self.running
-        task = self._supervisor()
+        self._supervisor()
         if not running:
             await asyncio.sleep(0)
 
-        if timeout_seconds is None or self.connected:
+        if timeout_seconds is None or await self.wait_connected(timeout_seconds):
             return
-
-        connected = asyncio.create_task(self.wait_connected())
-        try:
-            done, _ = await asyncio.wait(
-                (connected, task),
-                timeout=timeout_seconds,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-        finally:
-            connected.cancel()
-
-        if connected in done and connected.result():
-            return
-        if (
-            task in done
-            and not task.cancelled()
-            and (error := task.result()) is not None
-        ):
-            raise error
-        if self._task is task and self._last_error is not None:
+        if self._last_error is not None:
             raise self._last_error
         raise TimeoutError(f"The bridge did not answer within {timeout_seconds}s")
 
@@ -252,23 +237,13 @@ class EventStream:
 
     async def stop(self) -> None:
         """Stop and await cleanup; callbacks only request their own shutdown."""
-        task = self._task
-        if task is not None:
-            if not task.cancelling():
-                task.cancel()
-            if self._bus.in_handler or self._connection.in_handler:
-                return
-            try:
-                await asyncio.shield(task)
-            except asyncio.CancelledError:
-                caller = asyncio.current_task()
-                if caller is not None and caller.cancelling():
-                    raise
-            if self._task is not task:
-                return
-            self._task = None
-        await self._connection.closed()
-        self._connection.finish()
+        runs = tuple(self._runs)
+        for run in runs:
+            if not run.cancelling():
+                run.cancel()
+        self._end_run()
+        if runs and not (self._bus.in_handler or self._connection.in_handler):
+            await asyncio.wait(runs)
 
     async def close(self) -> None:
         """Permanently stop the stream when its owning client closes."""
@@ -281,24 +256,51 @@ class EventStream:
     def _supervisor(self) -> asyncio.Task[Exception | None]:
         if self._closed:
             raise RuntimeError("Cannot subscribe after the client has closed")
-        if self._task is None or self._task.done():
+        if self._task is None:
             loop = asyncio.get_running_loop()
             self._last_error = None
             self._connection.begin()
-            self._task = loop.create_task(self._supervise())
+            self._task = loop.create_task(self._supervise(frozenset(self._runs)))
+            self._runs.add(self._task)
+            self._task.add_done_callback(self._forget)
         return self._task
 
-    async def _supervise(self) -> Exception | None:
+    def _end_run(self) -> None:
+        """Release everyone waiting for a connection, and let the next run begin."""
+        self._task = None
+        self._connection.finish()
+
+    def _forget(self, run: asyncio.Task[Exception | None]) -> None:
+        self._runs.discard(run)
+        if self._task is run:
+            # Cancelled from outside, for example by a closing event loop.
+            self._end_run()
+
+    async def _supervise(
+        self, earlier: frozenset[asyncio.Task[Exception | None]]
+    ) -> Exception | None:
+        if earlier:
+            await asyncio.wait(earlier)
         dispatcher = asyncio.create_task(self._queue.run())
         try:
-            self._last_error = await self._run_until_failure()
+            error = await self._run_until_failure()
+            self._last_error = error
+            self._end_run()
             await self._queue.join()
-            return self._last_error
+            return error
         finally:
+            # Event and connection handlers may wait for each other's cleanup.
             dispatcher.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await dispatcher
+            farewell = asyncio.create_task(self._announce_stop())
+            await asyncio.wait((dispatcher, farewell))
             self._queue.clear()
+
+    async def _announce_stop(self) -> None:
+        try:
+            async with asyncio.timeout(DISCONNECT_GRACE_SECONDS):
+                await self._connection.closed()
+        except TimeoutError:
+            logger.warning("Cancelled a connection handler that held up the stop")
 
     async def _run_until_failure(self) -> Exception:
         try:
@@ -310,9 +312,6 @@ class EventStream:
             # Report even unexpected supervisor failures to callers awaiting startup.
             logger.exception("Event stream supervisor stopped unexpectedly")
             return error
-        finally:
-            # A queued handler may be waiting for a reconnect that cannot happen.
-            self._connection.finish()
 
     async def _reconnect(self) -> Exception:
         backoff = Backoff(self._policy)
@@ -322,6 +321,7 @@ class EventStream:
         while True:
             started = time.monotonic()
             went_quiet = await self._run_connection()
+            await self._connection.closed()
 
             if time.monotonic() - started >= self._policy.healthy_after:
                 backoff.reset()
@@ -373,8 +373,6 @@ class EventStream:
         except Exception as error:
             # Only rejected credentials are terminal. Retry even unknown bridge failures.
             self._record_failure(error)
-        finally:
-            await self._connection.closed()
         return False
 
     def _record_failure(self, error: Exception) -> None:
