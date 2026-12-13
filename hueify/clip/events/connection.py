@@ -18,6 +18,7 @@ class ConnectionStatus:
     last_event_at: datetime | None
 
 
+type _Announcement = Callable[[], Awaitable[None]]
 type ConnectionHandler = Callable[[ConnectionStatus], Awaitable[None]]
 
 
@@ -25,15 +26,17 @@ class StreamConnection:
     """Live state of the SSE connection, shared by the stream and its supervisor."""
 
     def __init__(
-        self, *, before_open_notify: Callable[[], Awaitable[None]] | None = None
+        self, *, on_open: Callable[[_Announcement], Awaitable[None]] | None = None
     ) -> None:
+        """``on_open`` receives the call that tells the handlers, to make it later."""
         self._connected = False
         self._announced = False
+        self._announcing = asyncio.Lock()
         self._since = _now()
         self._last_event_at: datetime | None = None
         self._handlers: list[ConnectionHandler] = []
         self._open_or_finished = asyncio.Event()
-        self._before_open_notify = before_open_notify
+        self._on_open = on_open
         self._callbacks = CallbackContext()
 
     @property
@@ -92,11 +95,10 @@ class StreamConnection:
     async def opened(self) -> None:
         self._set(connected=True)
         self._open_or_finished.set()
-        # Expose the transport first, so queued handlers waiting for a
-        # connection can finish before the recovery callbacks resync state.
-        if self._before_open_notify is not None:
-            await self._before_open_notify()
-        await self._announce()
+        if self._on_open is None:
+            await self._announce()
+        else:
+            await self._on_open(self._announce)
 
     async def closed(self) -> None:
         self._set(connected=False)
@@ -110,15 +112,16 @@ class StreamConnection:
 
     async def _announce(self) -> None:
         """Tell the handlers, unless they already know the current state."""
-        if self._announced == self._connected:
-            return
-        self._announced = self._connected
-        status = self.status
-        with self._callbacks.enter():
-            results = await asyncio.gather(
-                *(handler(status) for handler in self._handlers),
-                return_exceptions=True,
-            )
+        async with self._announcing:
+            if self._announced == self._connected:
+                return
+            self._announced = self._connected
+            status = self.status
+            with self._callbacks.enter():
+                results = await asyncio.gather(
+                    *(handler(status) for handler in self._handlers),
+                    return_exceptions=True,
+                )
         for result in results:
             if isinstance(result, Exception):
                 logger.error("Connection handler failed: %s", result)

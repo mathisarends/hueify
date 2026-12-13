@@ -363,3 +363,50 @@ async def test_cancelling_a_stop_waiter_does_not_cancel_shared_cleanup():
                 release.set()
                 await client.stop()
             assert cleaned.is_set()
+
+
+@pytest.mark.asyncio
+async def test_a_recovery_is_announced_after_everything_queued_before_the_latest_one():
+    bus = EventBus()
+    queue = EventQueue(bus, capacity=8)
+    entered, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
+
+    @bus.on("light")
+    async def handle(changed: LightEvent) -> None:
+        entered.set()
+        await release.wait()
+        order.append(f"event-{changed.id.int}")
+
+    async def announce() -> None:
+        order.append("recovered")
+
+    async with asyncio.timeout(1), asyncio.TaskGroup() as tasks:
+        worker = tasks.create_task(queue.run())
+        await queue.dispatch(event(1))
+        await entered.wait()
+        await queue.announce_recovery(announce)
+        await queue.dispatch(event(2))
+        await queue.announce_recovery(announce)
+        pending = queue.pending
+        await queue.announce_recovery(announce)
+        assert queue.pending == pending
+        await queue.dispatch(event(3))
+        release.set()
+        await queue.join()
+        worker.cancel()
+
+    assert order == ["event-1", "event-2", "recovered", "event-3"]
+
+
+@pytest.mark.asyncio
+async def test_events_without_a_handler_take_up_no_room():
+    bus = EventBus()
+    queue = EventQueue(bus, capacity=1)
+    bus.on("scene", AsyncMock())
+
+    async with asyncio.timeout(1):
+        for number in range(1, 4):
+            await queue.dispatch(event(number))
+
+    assert queue.pending == 0

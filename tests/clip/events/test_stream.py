@@ -869,18 +869,21 @@ class TestStopping:
         monkeypatch.setattr(stream, "DISCONNECT_GRACE_SECONDS", 0.01)
         bridge = OneLightBridge()
         events = bridge.events()
-        cancelled = asyncio.Event()
+        connected, cancelled = asyncio.Event(), asyncio.Event()
 
         @events.on_connection_change
         async def observe(status: ConnectionStatus) -> None:
-            if not status.connected:
+            if status.connected:
+                connected.set()
+            else:
                 try:
                     await never_returns()
                 finally:
                     cancelled.set()
 
         async with asyncio.timeout(1):
-            await events.start(timeout_seconds=1)
+            await events.start()
+            await connected.wait()
             await events.stop()
 
         assert cancelled.is_set()

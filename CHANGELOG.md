@@ -13,8 +13,16 @@ the entries under a version and date and start a new Unreleased section.
   `await hue.groups.by_id(id)` resolves the kind and returns a `Room` or `Zone`.
   Import `Group`, `Groups` and `GroupEvent` directly from `hueify`.
 
+### Changed
+
+- Iterators receive events as they arrive instead of after the callbacks for earlier
+  events. A change can now reach a `watch()` loop before an `on_change` handler.
+
 ### Fixed
 
+- A busy callback no longer holds up iterators, their reconnects or their errors.
+- `room.lights.watch()` and `zone.lights.watch()` buffer only events of their own lights.
+- `stop()` and `close()` end iterators at once instead of after their buffered events.
 - `Hue(transport=...)` carries the event stream as well as REST requests.
 - `ReconnectPolicy` rejects delays and timeouts that are not positive and finite.
   `initial_backoff=0` used to end the stream after 1,024 failures. Pass a short

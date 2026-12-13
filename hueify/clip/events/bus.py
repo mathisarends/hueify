@@ -6,6 +6,7 @@ from typing import cast, overload
 from uuid import UUID
 
 from hueify.clip.events.callbacks import CallbackContext
+from hueify.clip.events.watcher import Watcher
 from hueify.clip.models import HueEvent, ResourceType
 
 logger = logging.getLogger(__name__)
@@ -27,10 +28,14 @@ class _Subscription:
 
 
 class EventBus:
-    """Delivers each event to the handlers of its type, and to those of ``"*"``."""
+    """Delivers each event to the subscribers of its type, and to those of ``"*"``.
+
+    Watchers take an event at once. Handlers are awaited, so a queue feeds them.
+    """
 
     def __init__(self) -> None:
         self._subscriptions: dict[str, list[_Subscription]] = {}
+        self._watchers: list[Watcher] = []
         self._callbacks = CallbackContext()
 
     @property
@@ -94,12 +99,25 @@ class EventBus:
                 subscriptions.remove(subscription)
                 return
 
+    def attach(self, watcher: Watcher) -> None:
+        self._watchers.append(watcher)
+
+    def detach(self, watcher: Watcher) -> None:
+        self._watchers.remove(watcher)
+
+    def close_watchers(self, error: Exception | None = None) -> None:
+        for watcher in self._watchers:
+            watcher.close(error)
+
+    def offer(self, event: HueEvent) -> None:
+        for watcher in self._watchers:
+            watcher.offer(event)
+
+    def has_handlers(self, event: HueEvent) -> bool:
+        return bool(self._handlers(event))
+
     async def dispatch[T: HueEvent](self, event: T) -> T:
-        subscriptions = (
-            *self._subscriptions.get(str(event.type), ()),
-            *self._subscriptions.get("*", ()),
-        )
-        handlers = [item.handler for item in subscriptions if item.accepts(event)]
+        handlers = self._handlers(event)
         if not handlers:
             return event
         with self._callbacks.enter():
@@ -111,3 +129,10 @@ class EventBus:
             if isinstance(result, Exception):
                 logger.error("Handler failed for %s: %s", event.type, result)
         return event
+
+    def _handlers(self, event: HueEvent) -> list[EventHandler[HueEvent]]:
+        subscriptions = (
+            *self._subscriptions.get(str(event.type), ()),
+            *self._subscriptions.get("*", ()),
+        )
+        return [item.handler for item in subscriptions if item.accepts(event)]
