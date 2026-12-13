@@ -12,6 +12,19 @@ await office.off(fade=3)
 
 Use `hue.zones` the same way.
 
+## Switch the whole home
+
+`hue.home` controls every light of the bridge, including lights without a room:
+
+```python
+await hue.home.off()
+await hue.home.on(brightness=40, fade=2)
+```
+
+It takes the same commands as a room. The bridge switches all lights with one request, so
+this is faster than a loop over lights or rooms. The first command needs one extra request
+to find the light service of the home. `toggle()` switches everything off if any light is on.
+
 ## Work with rooms and zones together
 
 Use `hue.groups` when you want to show every group in a picker or control a

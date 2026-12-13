@@ -106,7 +106,7 @@ class GroupCreate(HueRequest):
 
 
 class GroupedLight(HueResource, LightStateMixin):
-    """Aggregated light service a room or zone is controlled through."""
+    """Aggregated light service a room, a zone or the home is controlled through."""
 
     id: UUID
     type: Literal[ResourceType.GROUPED_LIGHT] = ResourceType.GROUPED_LIGHT

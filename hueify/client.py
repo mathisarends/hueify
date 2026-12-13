@@ -12,7 +12,7 @@ from hueify.clip.events import DEFAULT_EVENT_QUEUE_SIZE
 from hueify.credentials import load_credentials
 from hueify.devices import Devices
 from hueify.entertainment import EntertainmentAreas
-from hueify.groups import Groups, Rooms, Zones
+from hueify.groups import Groups, Home, Rooms, Zones
 from hueify.lights import Lights
 from hueify.scenes import Scenes, SmartScenes
 from hueify.sensors import (
@@ -59,6 +59,7 @@ class Hue:
         self.raw = clip.raw
         self.events = clip.events
 
+        self.home = Home(clip)
         self.lights = Lights(clip)
         self.rooms = Rooms(clip)
         self.zones = Zones(clip)
