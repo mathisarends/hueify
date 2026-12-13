@@ -80,14 +80,16 @@ class EventBus:
         resource_type: EventResourceType,
         handler: EventHandler[T],
         *,
+        model: type[HueEvent] | None = None,
         resource_id: UUID | None = None,
     ) -> None:
-        """Remove one subscription of this handler with the same resource filter."""
+        """Remove one subscription matching the resource and optional model filter."""
         subscriptions = self._subscriptions.get(str(resource_type), [])
         for subscription in subscriptions:
             if (
                 subscription.handler == handler
                 and subscription.resource_id == resource_id
+                and (model is None or subscription.model is model)
             ):
                 subscriptions.remove(subscription)
                 return

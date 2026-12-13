@@ -1,14 +1,143 @@
+from typing import assert_type
 from uuid import UUID
 
 import pytest
 
-from hueify import Color, GroupState, Hue, UnsupportedCapabilityError
+from hueify import (
+    AmbiguousResourceError,
+    BridgeError,
+    Color,
+    Group,
+    Groups,
+    GroupState,
+    Hue,
+    ResourceNotFoundError,
+    Room,
+    UnsupportedCapabilityError,
+    Zone,
+)
 
 GROUPED_LIGHT_ID = UUID(int=4)
 
 
 def grouped_light(**state: object) -> dict:
     return {"id": str(GROUPED_LIGHT_ID), "type": "grouped_light", **state}
+
+
+@pytest.fixture
+def downstairs() -> dict:
+    return {
+        "type": "zone",
+        "id": str(UUID(int=5)),
+        "metadata": {"name": "Downstairs", "archetype": "downstairs"},
+        "services": [{"rid": str(UUID(int=6)), "rtype": "grouped_light"}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_groups_return_concrete_handles_with_their_light_services(
+    hue: Hue, wire, office, downstairs
+) -> None:
+    wire.send(office)
+    wire.send(downstairs)
+    assert isinstance(hue.groups, Groups)
+    groups = assert_type(await hue.groups.list(), list[Room | Zone])
+    room, zone = groups
+    assert isinstance(room, Group) and isinstance(room, Room)
+    assert isinstance(zone, Group) and isinstance(zone, Zone)
+    assert room == hue.rooms.by_id(office["id"])
+    assert zone == hue.zones.by_id(downstairs["id"])
+    assert (room.name, zone.name) == ("Office", "Downstairs")
+
+    wire.send()
+    await room.on()
+    wire.send()
+    await zone.off()
+    assert wire.paths == [
+        "room",
+        "zone",
+        f"grouped_light/{GROUPED_LIGHT_ID}",
+        f"grouped_light/{UUID(int=6)}",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_group_lookup_matches_names_across_both_kinds(
+    hue: Hue, wire, office, downstairs
+) -> None:
+    wire.send(office)
+    wire.send(downstairs)
+    zone = assert_type(await hue.groups.by_name(" DOWNstairs "), Room | Zone)
+    assert zone == hue.zones.by_id(downstairs["id"])
+
+    wire.send(office)
+    wire.send(downstairs)
+    with pytest.raises(ResourceNotFoundError, match="Known names: Office, Downstairs"):
+        await hue.groups.by_name("Down")
+
+
+@pytest.mark.asyncio
+async def test_same_name_in_room_and_zone_reports_both_ids(
+    hue: Hue, wire, office, downstairs
+) -> None:
+    wire.send(office)
+    wire.send({**downstairs, "metadata": {"name": "office", "archetype": "office"}})
+    with pytest.raises(AmbiguousResourceError) as caught:
+        await hue.groups.by_name("Office")
+    assert caught.value.candidates == (UUID(office["id"]), UUID(downstairs["id"]))
+
+
+@pytest.mark.asyncio
+async def test_group_lookup_does_not_assume_uniqueness_when_zones_fail(
+    hue: Hue, wire, office
+) -> None:
+    wire.send(office)
+    wire.send(error="unavailable")
+    with pytest.raises(BridgeError, match="unavailable"):
+        await hue.groups.by_name("Office")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resource_id", "kind"), [(UUID(int=3), Room), (str(UUID(int=5)), Zone)]
+)
+async def test_group_id_resolves_the_correct_kind(
+    hue: Hue, wire, office, downstairs, resource_id, kind
+) -> None:
+    wire.send(office)
+    wire.send(downstairs)
+    group = assert_type(await hue.groups.by_id(resource_id), Room | Zone)
+    assert isinstance(group, kind)
+    assert str(group.id) == str(resource_id)
+
+
+@pytest.mark.asyncio
+async def test_group_id_rejects_invalid_and_unknown_ids(hue: Hue, wire) -> None:
+    with pytest.raises(ValueError):
+        await hue.groups.by_id("invalid")
+    assert wire.paths == []
+    wire.send()
+    wire.send()
+    with pytest.raises(ResourceNotFoundError, match=str(UUID(int=7))):
+        await hue.groups.by_id(UUID(int=7))
+
+
+@pytest.mark.asyncio
+async def test_reading_all_groups_shares_one_light_lookup(
+    hue: Hue, wire, office, downstairs
+) -> None:
+    wire.send(office, {**office, "id": str(UUID(int=7)), "services": []})
+    wire.send(downstairs)
+    wire.send(
+        {"id": str(UUID(int=6)), "type": "grouped_light", "on": {"on": True}},
+        grouped_light(on={"on": False}),
+    )
+    assert await hue.groups.read_all() == [
+        GroupState(id=UUID(office["id"]), name="Office", is_on=False),
+        GroupState(id=UUID(int=7), name="Office"),
+        GroupState(id=UUID(downstairs["id"]), name="Downstairs", is_on=True),
+    ]
+    assert wire.paths == ["room", "zone", "grouped_light"]
 
 
 @pytest.mark.asyncio

@@ -135,9 +135,10 @@ class EventStream:
         resource_type: EventResourceType,
         handler: EventHandler[T],
         *,
+        model: type[HueEvent] | None = None,
         resource_id: UUID | None = None,
     ) -> None:
-        self._bus.off(resource_type, handler, resource_id=resource_id)
+        self._bus.off(resource_type, handler, model=model, resource_id=resource_id)
 
     def on_connection_change(self, handler: ConnectionHandler) -> ConnectionHandler:
         """Register a handler for connection loss and recovery."""

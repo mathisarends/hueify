@@ -8,12 +8,14 @@ from hueify.handles.collection import (
     exact_match,
 )
 from hueify.handles.handle import Handle, ModelHandle
+from hueify.handles.observable import Observable
 
 __all__ = [
     "Collection",
     "Handle",
     "ModelCollection",
     "ModelHandle",
+    "Observable",
     "Selection",
     "exact_match",
     "results",

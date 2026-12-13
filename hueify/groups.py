@@ -4,16 +4,25 @@ from __future__ import annotations
 
 import builtins
 from abc import abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 from uuid import UUID
 
-from hueify.clip import ClipClient, Endpoint
+from hueify.clip import ClipClient, Endpoint, ResourceId
 from hueify.clip import models as m
 from hueify.color import Color
 from hueify.duration import Duration
-from hueify.errors import UnsupportedCapabilityError
-from hueify.handles import Collection, Handle, results, single, write
+from hueify.errors import ResourceNotFoundError, UnsupportedCapabilityError
+from hueify.handles import (
+    Collection,
+    Handle,
+    Observable,
+    exact_match,
+    results,
+    single,
+    write,
+)
 from hueify.lights import GroupLights, LightControl, shown_color
 from hueify.scenes import GroupScenes
 
@@ -138,6 +147,45 @@ class Zone(Group[m.Zone, m.ZoneEvent]):
         return self._clip.zones
 
 
+class Groups(Observable[m.GroupEvent]):
+    """All rooms and zones, with rooms first."""
+
+    def __init__(self, clip: ClipClient) -> None:
+        super().__init__(clip.events, "*", m.GroupEvent)
+        self._clip = clip
+
+    async def list(self) -> builtins.list[Room | Zone]:
+        groups = await self._fetch()
+        return [self._handle(group) for group in groups]
+
+    async def read_all(self) -> builtins.list[GroupState]:
+        groups = await self._fetch()
+        return await _read_states(self._clip, groups)
+
+    async def by_name(self, name: str) -> Room | Zone:
+        """Find a name that is unique across rooms and zones."""
+        groups = await self._fetch()
+        group = exact_match(name, groups, kind="group")
+        return self._handle(group)
+
+    async def by_id(self, resource_id: ResourceId) -> Room | Zone:
+        """Resolve the kind of a group ID before returning its handle."""
+        wanted = UUID(str(resource_id))
+        for group in await self._fetch():
+            if group.id == wanted:
+                return self._handle(group)
+        raise ResourceNotFoundError(f"No room or zone with ID {wanted}")
+
+    async def _fetch(self) -> builtins.list[m.Room | m.Zone]:
+        rooms = await results(self._clip.rooms.list())
+        zones = await results(self._clip.zones.list())
+        return [*rooms, *zones]
+
+    def _handle(self, group: m.Room | m.Zone) -> Room | Zone:
+        handle = Room if isinstance(group, m.Room) else Zone
+        return _make_handle(self._clip, handle, group)
+
+
 class _Groups[H: Group, G: m.Group, E: m.HueEvent](Collection[H, GroupState, E]):
     def __init__(
         self, clip: ClipClient, handle: type[H], endpoint: Endpoint[G]
@@ -147,24 +195,11 @@ class _Groups[H: Group, G: m.Group, E: m.HueEvent](Collection[H, GroupState, E])
 
     async def list(self) -> builtins.list[H]:
         groups = await results(self._endpoint.list())
-        return [
-            self._handle(
-                self._clip,
-                group.id,
-                group.name,
-                grouped_light_id=_find_grouped_light(group),
-            )
-            for group in groups
-        ]
+        return [_make_handle(self._clip, self._handle, group) for group in groups]
 
     async def read_all(self) -> builtins.list[GroupState]:
         groups = await results(self._endpoint.list())
-        lights = await results(self._clip.grouped_lights.list())
-        by_id = {light.id: light for light in lights}
-        return [
-            GroupState.from_group(group, by_id.get(_find_grouped_light(group)))
-            for group in groups
-        ]
+        return await _read_states(self._clip, groups)
 
 
 class Rooms(_Groups[Room, m.Room, m.RoomEvent]):
@@ -179,6 +214,21 @@ class Zones(_Groups[Zone, m.Zone, m.ZoneEvent]):
 
     def __init__(self, clip: ClipClient) -> None:
         super().__init__(clip, Zone, clip.zones)
+
+
+def _make_handle[H: Group](clip: ClipClient, handle: type[H], group: m.Group) -> H:
+    return handle(
+        clip, group.id, group.name, grouped_light_id=_find_grouped_light(group)
+    )
+
+
+async def _read_states(clip: ClipClient, groups: Sequence[m.Group]) -> list[GroupState]:
+    lights = await results(clip.grouped_lights.list())
+    by_id = {light.id: light for light in lights}
+    return [
+        GroupState.from_group(group, by_id.get(_find_grouped_light(group)))
+        for group in groups
+    ]
 
 
 def _find_grouped_light(group: m.Group) -> UUID | None:

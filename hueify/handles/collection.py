@@ -73,7 +73,7 @@ def exact_match[T: Handle | m.NamedResource](
     name: str,
     entries: Sequence[T],
     *,
-    kind: m.ResourceType,
+    kind: str,
     advice: str = "Choose an ID",
 ) -> T:
     wanted = _normalized(name)
