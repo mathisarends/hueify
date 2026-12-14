@@ -6,7 +6,9 @@ from typing import Self
 from hueify.clip import ColorXY
 
 # Colors and frames accept plain RGB triples from callers.
-type RGBChannels[T] = tuple[T, T, T]  # smelt: ignore[TYP007] -- Public tuple input.
+type RGBChannels[T] = tuple[
+    T, T, T
+]  # smelt: ignore[modeling/anonymous-tuple-record] -- Public tuple input.
 type RGB = RGBChannels[int]
 type ColorLike = Color | ColorXY | RGB | str
 

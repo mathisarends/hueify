@@ -14,7 +14,7 @@ from pydantic import TypeAdapter
 
 from hueify import LightEvent, Lights
 from hueify.clip import ClipClient
-from hueify.clip.events.bus import (  # smelt: ignore[ARC007] -- Times one internal.
+from hueify.clip.events.bus import (  # smelt: ignore[api/forbidden-module-import] -- Times one internal.
     EventBus,
 )
 from hueify.clip.models import HueApiResponse, Light, LightUpdate, OnState

@@ -6,8 +6,8 @@ from hueify.entertainment.crypto import (
     RecordAuthenticationError,
     RecordProtection,
     SessionKeys,
-    _prf,  # smelt: ignore[TST002] -- Check the published TLS vector independently of the handshake.
-    _psk_premaster_secret,  # smelt: ignore[TST002] -- Verify the PSK wire encoding before derivation.
+    _prf,  # smelt: ignore[tests/private-access] -- Check the published TLS vector independently of the handshake.
+    _psk_premaster_secret,  # smelt: ignore[tests/private-access] -- Verify the PSK wire encoding before derivation.
 )
 from hueify.entertainment.dtls import ContentType
 

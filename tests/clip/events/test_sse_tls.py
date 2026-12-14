@@ -27,7 +27,9 @@ async def tls_bridge(
 
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, BRIDGE_IP)])
-    now = datetime.now(UTC)  # smelt: ignore[TST011] -- TLS uses system time.
+    now = datetime.now(
+        UTC
+    )  # smelt: ignore[tests/nondeterministic-data] -- TLS uses system time.
     certificate = (
         x509.CertificateBuilder()
         .subject_name(name)
