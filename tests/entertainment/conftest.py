@@ -1,6 +1,8 @@
 import pytest
 
-from hueify.entertainment import dtls  # smelt: ignore[ARC007] -- Shared DTLS timers.
+from hueify.entertainment import (  # smelt: ignore[api/forbidden-module-import] -- Shared DTLS timers.
+    dtls,
+)
 
 
 @pytest.fixture

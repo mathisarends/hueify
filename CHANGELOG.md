@@ -7,6 +7,21 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ## Unreleased
 
+### Development
+
+- Upgrade to Smelt 0.25.0 and move the shared policy, local config and inline exceptions to v3.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`
+  and `uv run --locked smelt skill install --force`. Migrate any local v2 policy with
+  `uv run --locked smelt config migrate --review-v3` and `uv run --locked smelt config migrate --write`.
+  Use full rule names in commands and inline exceptions, give each exception a reason and
+  update JSON consumers to read `rule` in findings and `name` in catalog entries.
+- Check that importing Hueify or its onboarding helpers keeps the `entertainment` extra unloaded.
+  Only the DTLS crypto adapter may import `cryptography` directly. The color module's
+  named imports from the CLIP package are limited to `ColorXY`.
+- Review repeated test cleanup by module and flag long constructors and duplicated test doubles.
+- The CLIP benchmark now measures delivery of an in-memory SSE update to an open `lights.watch()`.
+  This replaces the timing for dispatch with zero subscribers.
+
 ## 0.13.0 - 2026-12-13
 
 ### Breaking

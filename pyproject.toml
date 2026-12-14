@@ -21,7 +21,7 @@ dev = [
     "ruff>=0.13.1",
     "pre-commit>=4.3.0",
     "pytest-cov>=7.1.0",
-    "smelt-cli==0.24.0",
+    "smelt-cli==0.25.0",
     "house-policy",
     "ty==1.4.0",
 ]
@@ -31,7 +31,7 @@ dev = [
 required-version = ">=0.13.6"
 
 [tool.uv.sources]
-house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.24.0", subdirectory = "policies" }
+house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.25.0", subdirectory = "policies" }
 
 [build-system]
 requires = ["hatchling"]

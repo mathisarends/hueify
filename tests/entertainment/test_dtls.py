@@ -11,7 +11,7 @@ from hueify.entertainment.dtls import (
     ContentType,
     DtlsPskConnection,
     HandshakeType,
-    _Datagrams,  # smelt: ignore[TST002] -- Inject reordered packets without relying on UDP delivery order.
+    _Datagrams,  # smelt: ignore[tests/private-access] -- Inject reordered packets without relying on UDP delivery order.
 )
 from hueify.entertainment.records import (
     HANDSHAKE_HEADER_LENGTH,

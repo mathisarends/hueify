@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.24.0/smelt.schema.json
-version: 2
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.25.0/smelt.schema.json
+version: 3
 extends: [pkg:house_policy/base.yml]
 
 project:
@@ -16,6 +16,14 @@ architecture:
     # runtime cycles can prevent the library from loading.
     type_checking: include
     type_checking_cycles: ignore
+  optional_imports:
+    entertainment:
+      entries: [hueify, hueify.onboarding]
+      imports: [cryptography]
+  importers:
+    cryptography:
+      only: [hueify.entertainment.crypto]
+      reason: Keep the cryptography dependency inside the DTLS crypto adapter.
   # Hue -> domains -> handles -> clip. Domains stay independent of each other,
   # except that a group is made of lights and scenes.
   layers:
@@ -71,6 +79,10 @@ architecture:
       match: hueify.clip
       public: ['.', models, events]
       test_access: mirrored
+      symbols:
+        '.':
+          # Color conversion uses bridge coordinates without needing a bridge client.
+          hueify.color: [ColorXY]
     bridge-parts:
       match: hueify.clip.*
       public: ['.']
@@ -93,7 +105,10 @@ style:
 
 rules:
   frameworks/prefer-pydantic-model: warning
-  visibility/foreign-package-reexport: warning
+  api/foreign-reexport: warning
+  complexity/excess-constructor-parameters: on
+  tests/duplicate-test-double: on
+  tests/inline-cleanup: {repeated_cleanup: {}}
 
 ignore:
   - rule: complexity/excess-attribute-depth
