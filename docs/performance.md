@@ -3,7 +3,7 @@
 - Response JSON is validated directly with Pydantic, without building a separate
   Python tree first.
 - The validators for each resource type are built once per client.
-- An event without subscribers returns immediately.
+- Each watch buffers its own events so a slow reader cannot hold up the others.
 
 A name lookup always reads all names, because stopping at the first match would
 hide that a name exists twice.
@@ -25,7 +25,10 @@ One run on Windows with Python 3.13.8:
 | Find one of 200 lights by name | 1384 us |
 | Write one light | 75 us |
 | Create a client | 191 us |
-| Dispatch an event without subscribers | 0.2 us |
+
+In a separate run, delivering a light update to an open `lights.watch()` took
+34 µs per event. Timing starts when the in-memory transport queues a prebuilt
+SSE message and ends when the iterator returns the parsed event.
 
 Validating the JSON directly lowered the peak allocations for 200 lights from
 1318 KiB to 998 KiB. These are local costs. In practice, the network and the bridge

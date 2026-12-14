@@ -19,6 +19,8 @@ time, move the entries under a version and date and start a new Unreleased secti
   Only the DTLS crypto adapter may import `cryptography` directly. The color module's
   named imports from the CLIP package are limited to `ColorXY`.
 - Review repeated test cleanup by module and flag long constructors and duplicated test doubles.
+- The CLIP benchmark now measures delivery of an in-memory SSE update to an open `lights.watch()`.
+  This replaces the timing for dispatch with zero subscribers.
 
 ## 0.13.0 - 2026-12-13
 
