@@ -64,7 +64,7 @@ async with Hue(timeout=5.0, verify_ssl=True) as hue:
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `timeout` | `10` seconds | REST timeout. Also accepts `httpx2.Timeout` or `None`. |
-| `verify_ssl` | `False` | Certificate checks for REST requests and the event stream, including reconnects. |
+| `verify_ssl` | `False` | Certificate checks for REST requests and the event stream, including reconnects. With a custom transport, configure TLS on the transport itself. |
 | `transport` | `None` | An `httpx2.AsyncBaseTransport` for custom networking, or `httpx2.MockTransport` for tests. It carries REST requests and the event stream at `/eventstream/clip/v2`. Closing the client closes it. |
 | `reconnect` | `ReconnectPolicy()` | Timing and limits for [event stream reconnects](events.md#reconnects). |
 | `event_queue_size` | `256` | How many unread events [each watch buffers](events.md#order-and-backpressure). |
@@ -72,3 +72,9 @@ async with Hue(timeout=5.0, verify_ssl=True) as hue:
 Certificate checks are off by default because bridges can use self-signed
 certificates. Pass `True` to verify against the operating system's trust store,
 or an `ssl.SSLContext` that contains the bridge's CA.
+
+When the bridge negotiates HTTP/2, REST requests can reuse the event stream's
+open connection. This avoids a new TLS handshake for commands sent after REST
+traffic has been idle. A connection error or network read timeout can interrupt
+both the event stream and REST requests in flight. Bridges that negotiate
+HTTP/1.1 use separate connections for the open event stream and REST requests.

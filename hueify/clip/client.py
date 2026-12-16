@@ -54,8 +54,7 @@ class ClipClient:
             credentials,
             reconnect,
             queue_size=event_queue_size,
-            verify_ssl=verify_ssl,
-            transport=transport,
+            client=http.client,
         )
         self.raw = RawClient(http)
         self.resources = Inventory(http)
