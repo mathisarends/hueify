@@ -5,22 +5,24 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
-from unittest.mock import patch
 
+import h2.config
+import h2.connection
+import h2.events
 import httpx2
 import pytest
 import pytest_asyncio
 
 from hueify import Hue, ReconnectPolicy
+from hueify.clip import ClipClient
+from hueify.credentials import HueBridgeCredentials
 
 BRIDGE_IP = "127.0.0.1"
 APP_KEY = "a" * 40
 
 
-@pytest_asyncio.fixture
-async def tls_bridge(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[tuple[str, ssl.SSLContext, asyncio.Queue[bytes]]]:
+@pytest.fixture
+def bridge_tls(tmp_path: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     x509 = pytest.importorskip("cryptography.x509")
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -58,7 +60,14 @@ async def tls_bridge(
     server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_tls.load_cert_chain(cert_path, key_path)
     client_tls = ssl.create_default_context(cafile=str(cert_path))
+    return server_tls, client_tls
 
+
+@pytest_asyncio.fixture
+async def tls_bridge(
+    bridge_tls: tuple[ssl.SSLContext, ssl.SSLContext], monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[str, ssl.SSLContext, asyncio.Queue[bytes]]]:
+    server_tls, client_tls = bridge_tls
     requests: asyncio.Queue[bytes] = asyncio.Queue()
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -102,18 +111,12 @@ async def test_sse_connects_and_reconnects_over_tls(
         verify_ssl=verify_ssl,
     ) as hue:
         monkeypatch.setattr(hue.events._stream, "_url", url)
-        with patch.object(httpx2, "AsyncClient", wraps=httpx2.AsyncClient) as client:
-            await hue.events.start(timeout_seconds=2)
-            async with asyncio.timeout(2):
-                for _ in range(2):
-                    request = await requests.get()
-                    assert request.startswith(b"GET /eventstream/clip/v2 ")
-                    assert f"hue-application-key: {APP_KEY}".encode() in request.lower()
-
-            assert client.call_count >= 2
-            assert all(
-                call.kwargs["verify"] is verify_ssl for call in client.call_args_list
-            )
+        await hue.events.start(timeout_seconds=2)
+        async with asyncio.timeout(2):
+            for _ in range(2):
+                request = await requests.get()
+                assert request.startswith(b"GET /eventstream/clip/v2 ")
+                assert f"hue-application-key: {APP_KEY}".encode() in request.lower()
 
 
 @pytest.mark.asyncio
@@ -132,6 +135,71 @@ async def test_sse_rejects_an_untrusted_bridge_certificate(
 
         assert not hue.events.connected
         assert requests.empty()
+
+
+@pytest.mark.asyncio
+async def test_rest_stays_in_flight_on_the_same_http2_connection_during_sse_reconnect(
+    bridge_tls: tuple[ssl.SSLContext, ssl.SSLContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server_tls, client_tls = bridge_tls
+    server_tls.set_alpn_protocols(["h2"])
+    requests: list[tuple[int, str]] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        connection = h2.connection.H2Connection(
+            h2.config.H2Configuration(client_side=False, header_encoding="utf-8")
+        )
+        connection.initiate_connection()
+        writer.write(connection.data_to_send())
+        event_stream = None
+        rest_stream = None
+        try:
+            while data := await reader.read(65536):
+                for event in connection.receive_data(data):
+                    if not isinstance(event, h2.events.RequestReceived):
+                        continue
+                    path = dict(event.headers)[":path"]
+                    requests.append((event.stream_id, path))
+                    if path == "/eventstream/clip/v2":
+                        event_stream = event.stream_id
+                        connection.send_headers(
+                            event_stream,
+                            [(":status", "200"), ("content-type", "text/event-stream")],
+                        )
+                        if rest_stream is not None:
+                            connection.send_headers(rest_stream, [(":status", "200")])
+                            connection.send_data(
+                                rest_stream, b'{"data":[]}', end_stream=True
+                            )
+                    elif event_stream is not None:
+                        rest_stream = event.stream_id
+                        connection.end_stream(event_stream)
+                writer.write(connection.data_to_send())
+                await writer.drain()
+        finally:
+            writer.close()
+            with suppress(ConnectionError):
+                await writer.wait_closed()
+
+    monkeypatch.setenv("NO_PROXY", BRIDGE_IP)
+    server = await asyncio.start_server(serve, BRIDGE_IP, 0, ssl=server_tls)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        credentials = HueBridgeCredentials(HUE_BRIDGE_IP=BRIDGE_IP, HUE_APP_KEY=APP_KEY)
+        credentials.hue_bridge_ip = f"{BRIDGE_IP}:{port}"
+        policy = ReconnectPolicy(initial_backoff=0.01, max_backoff=0.01)
+        async with ClipClient(
+            credentials, reconnect=policy, verify_ssl=client_tls
+        ) as clip:
+            async with asyncio.timeout(2):
+                await clip.events.start(timeout_seconds=2)
+                assert await clip.raw.get("light") == {"data": []}
+
+    assert requests == [
+        (1, "/eventstream/clip/v2"),
+        (3, "/clip/v2/resource/light"),
+        (5, "/eventstream/clip/v2"),
+    ]
 
 
 def _caused_by(error: BaseException | None, kind: type[BaseException]) -> bool:

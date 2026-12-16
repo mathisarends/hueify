@@ -7,6 +7,12 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ## Unreleased
 
+### Changed
+
+- Share an HTTP/2 connection between REST requests and the event stream by default.
+  Commands after an idle period can reuse the open connection and skip the TLS handshake.
+  A connection error or network read timeout can interrupt both the stream and REST requests in flight.
+
 ### Development
 
 - Upgrade to Smelt 0.25.0 and move the shared policy, local config and inline exceptions to v3.

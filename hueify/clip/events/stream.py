@@ -39,6 +39,8 @@ class EventStream:
     re-read that state whenever the connection comes back. ``verify_ssl``
     accepts a boolean or an SSL context for all connection attempts. A custom
     ``transport`` carries them all and stays open for its owner to close.
+    A supplied ``client`` provides the HTTP configuration and stays open until
+    its owner closes it.
     """
 
     def __init__(
@@ -49,6 +51,7 @@ class EventStream:
         queue_size: int = DEFAULT_EVENT_QUEUE_SIZE,
         verify_ssl: bool | ssl.SSLContext = False,
         transport: httpx2.AsyncBaseTransport | None = None,
+        client: httpx2.AsyncClient | None = None,
     ) -> None:
         self._policy = policy if policy is not None else ReconnectPolicy()
         self._retry_notices: Notices[RetryEvent] = Notices()
@@ -63,6 +66,7 @@ class EventStream:
             self._policy,
             verify_ssl=verify_ssl,
             transport=transport,
+            client=client,
         )
         # The run that subscribers can join. Earlier ones may still be disconnecting.
         self._task: asyncio.Task[None] | None = None

@@ -1,5 +1,6 @@
 import logging
 import ssl
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any
 
@@ -54,12 +55,14 @@ class ServerSentEventStream:
         *,
         verify_ssl: bool | ssl.SSLContext = False,
         transport: httpx2.AsyncBaseTransport | None = None,
+        client: httpx2.AsyncClient | None = None,
     ) -> None:
         self._credentials = credentials
         self._event_bus = event_bus
         self._connection = connection
         self._verify_ssl = verify_ssl
         self._transport = None if transport is None else _BorrowedTransport(transport)
+        self._client = client
         self._url = f"https://{credentials.hue_bridge_ip}/eventstream/clip/v2"
         self._timeout = httpx2.Timeout(
             connect=policy.connect_timeout_seconds,
@@ -76,12 +79,10 @@ class ServerSentEventStream:
 
         try:
             async with (
-                httpx2.AsyncClient(
-                    verify=self._verify_ssl,
-                    timeout=self._timeout,
-                    transport=self._transport,
-                ) as client,
-                client.sse(self._url, headers=self._request_headers()) as event_source,
+                self._open_client() as client,
+                client.sse(
+                    self._url, headers=self._request_headers(), timeout=self._timeout
+                ) as event_source,
             ):
                 _raise_for_status(event_source.response)
                 _raise_for_content_type(event_source.response)
@@ -101,6 +102,11 @@ class ServerSentEventStream:
             if not received_event and error.response.status_code == 400:
                 self._last_event_id = None
             raise
+
+    def _open_client(self) -> httpx2.AsyncClient | nullcontext[httpx2.AsyncClient]:
+        if self._client is not None:
+            return nullcontext(self._client)
+        return httpx2.AsyncClient(verify=self._verify_ssl, transport=self._transport)
 
     def _request_headers(self) -> dict[str, str]:
         headers = {"hue-application-key": self._credentials.hue_app_key}

@@ -41,7 +41,7 @@ class HttpClient:
             "hue-application-key": credentials.hue_app_key,
             "Content-Type": "application/json",
         }
-        self._client = httpx2.AsyncClient(
+        self.client = httpx2.AsyncClient(
             timeout=timeout, verify=verify_ssl, http2=True, transport=transport
         )
 
@@ -56,7 +56,7 @@ class HttpClient:
         endpoint: str,
         response_adapter: TypeAdapter[HueApiResponse[T]],
     ) -> HueApiResponse[T]:
-        response = await self._client.get(self._url(endpoint), headers=self._headers)
+        response = await self.client.get(self._url(endpoint), headers=self._headers)
         response.raise_for_status()
         return response_adapter.validate_json(
             response.content, extra="allow", context=BRIDGE_READ_CONTEXT
@@ -65,7 +65,7 @@ class HttpClient:
     async def post(
         self, endpoint: str, data: BaseModel
     ) -> HueApiResponse[ResourceIdentifier]:
-        response = await self._client.post(
+        response = await self.client.post(
             self._url(endpoint),
             headers=self._headers,
             json=_write_payload(data),
@@ -76,7 +76,7 @@ class HttpClient:
     async def put(
         self, endpoint: str, data: BaseModel
     ) -> HueApiResponse[ResourceIdentifier]:
-        response = await self._client.put(
+        response = await self.client.put(
             self._url(endpoint),
             headers=self._headers,
             json=_write_payload(data),
@@ -85,20 +85,20 @@ class HttpClient:
         return _WRITE_RESPONSE.validate_json(response.content)
 
     async def delete(self, endpoint: str) -> HueApiResponse[ResourceIdentifier]:
-        response = await self._client.delete(self._url(endpoint), headers=self._headers)
+        response = await self.client.delete(self._url(endpoint), headers=self._headers)
         response.raise_for_status()
         return _WRITE_RESPONSE.validate_json(response.content)
 
     async def application_id(self) -> str | None:
         """The ``auth_v1`` ID under which the bridge knows this application key."""
-        response = await self._client.get(
+        response = await self.client.get(
             f"{self._bridge_url}/auth/v1", headers=self._headers
         )
         response.raise_for_status()
         return response.headers.get("hue-application-id")
 
     async def close(self) -> None:
-        await self._client.aclose()
+        await self.client.aclose()
 
     async def request_json(
         self, method: str, endpoint: str, data: Mapping[str, Any] | None = None
@@ -110,7 +110,7 @@ class HttpClient:
             raise ValueError("Expected a relative CLIP resource path")
         if method != "GET" and not endpoint:
             raise ValueError("A write needs a resource path")
-        response = await self._client.request(
+        response = await self.client.request(
             method,
             self._url(endpoint),
             headers=self._headers,
