@@ -1,5 +1,3 @@
-"""Choose an exact name, narrow the room or reuse a known ID."""
-
 import asyncio
 
 from hueify import AmbiguousResourceError, Hue, ResourceNotFoundError

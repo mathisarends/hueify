@@ -1,5 +1,3 @@
-"""Snapshots of a light. They hold plain values and never talk to the bridge."""
-
 from dataclasses import dataclass
 from typing import Self
 from uuid import UUID
@@ -51,7 +49,6 @@ class LightState:
 
 
 def shown_color(light: m.Light | m.GroupedLight) -> Color | None:
-    """Prefer the white temperature: the bridge reports a coordinate for both modes."""
     white = light.color_temperature
     if white is not None and white.mirek is not None and white.mirek_valid is not False:
         return Color.from_mirek(white.mirek)

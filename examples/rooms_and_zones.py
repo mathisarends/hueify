@@ -1,12 +1,6 @@
-"""Use the same commands on lights, rooms and zones."""
-
 import asyncio
 
 from hueify import Color, Hue, LightControl
-
-
-async def cozy(target: LightControl) -> None:
-    await target.on(brightness=35, color=Color.from_kelvin(2200), fade=3)
 
 
 async def main() -> None:
@@ -20,6 +14,10 @@ async def main() -> None:
 
         zone = await hue.zones.by_name("Desk area")
         await cozy(zone)
+
+
+async def cozy(target: LightControl) -> None:
+    await target.on(brightness=35, color=Color.from_kelvin(2200), fade=3)
 
 
 if __name__ == "__main__":

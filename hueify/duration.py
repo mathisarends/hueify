@@ -1,5 +1,3 @@
-"""Durations in seconds, converted to the milliseconds of the bridge."""
-
 from datetime import timedelta
 from math import isfinite
 

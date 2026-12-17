@@ -251,8 +251,23 @@ a failure: it triggers no retry event and uses no retry, but `watch_connection()
 that the stream closed and opened.
 
 `ReconnectPolicy(read_timeout_seconds=…)` changes the interval. A higher value means
-fewer reconnects but later detection of dead connections. `connect_timeout_seconds`
-defaults to 10. Delays and timeouts must be positive.
+fewer reconnects but later detection of dead connections.
+
+### Reconnect policy
+
+All values are in seconds, except the factor and the retry count.
+
+| `ReconnectPolicy` field | Default | Meaning |
+| --- | --- | --- |
+| `initial_backoff` | `1.0` | Delay before the first retry. Each delay is randomized between half and all of it |
+| `backoff_factor` | `2.0` | Growth of the delay with every further retry, at least 1 |
+| `max_backoff` | `30.0` | Upper limit of the delay |
+| `healthy_after` | `30.0` | A connection that held this long resets the delay, so the next failure starts a new outage |
+| `connect_timeout_seconds` | `10.0` | Time to open a connection |
+| `read_timeout_seconds` | `90.0` | Silence after which an open stream is reopened |
+| `max_retries` | `None` | Retries per outage. `None` retries forever, `0` never. Reopening a quiet stream doesn't count |
+
+Delays and timeouts must be positive, `healthy_after` must not be negative.
 
 ## Order and backpressure
 

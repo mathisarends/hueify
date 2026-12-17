@@ -1,5 +1,3 @@
-"""Read devices and sensors, then follow motion events."""
-
 import asyncio
 
 from hueify import Hue

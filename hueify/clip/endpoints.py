@@ -1,9 +1,3 @@
-"""Typed access to one CLIP resource type, as far as the bridge allows it.
-
-An endpoint method sends exactly one request and returns the bridge's envelope
-unchanged, so HTTP failures surface as httpx2 errors.
-"""
-
 from urllib.parse import quote
 from uuid import UUID
 
@@ -21,8 +15,6 @@ type ResourceId = UUID | str
 
 
 class Endpoint[R: HueResource]:
-    """A resource type that can only be read."""
-
     def __init__(self, http: HttpClient, kind: str, model: type[R]) -> None:
         self.kind = kind
         self._http = http
@@ -39,8 +31,6 @@ class Endpoint[R: HueResource]:
 
 
 class WritableEndpoint[R: HueResource, U: HueModel](Endpoint[R]):
-    """A resource type that accepts partial updates."""
-
     def __init__(
         self, http: HttpClient, kind: str, model: type[R], *, update: type[U]
     ) -> None:
@@ -55,8 +45,6 @@ class WritableEndpoint[R: HueResource, U: HueModel](Endpoint[R]):
 
 
 class DeletableEndpoint[R: HueResource, U: HueModel](WritableEndpoint[R, U]):
-    """A resource type that can also be removed, but not created."""
-
     async def delete(
         self, resource_id: ResourceId
     ) -> HueApiResponse[ResourceIdentifier]:
@@ -66,8 +54,6 @@ class DeletableEndpoint[R: HueResource, U: HueModel](WritableEndpoint[R, U]):
 class ManagedEndpoint[R: HueResource, U: HueModel, C: HueModel](
     DeletableEndpoint[R, U]
 ):
-    """A resource type that applications create, change and delete."""
-
     def __init__(
         self,
         http: HttpClient,
@@ -86,6 +72,5 @@ class ManagedEndpoint[R: HueResource, U: HueModel, C: HueModel](
 
 
 def _require_exact(data: HueModel, model: type[HueModel], operation: str) -> None:
-    """Reject snapshots and subclasses, whose extra fields the bridge refuses."""
     if type(data) is not model:
         raise TypeError(f"{operation} expects {model.__name__}")

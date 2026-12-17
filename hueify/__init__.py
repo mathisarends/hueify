@@ -1,5 +1,3 @@
-"""A typed async client for Philips Hue. Start with ``Hue``."""
-
 from hueify.client import Hue
 from hueify.clip import (
     ButtonEvent,

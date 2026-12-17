@@ -1,5 +1,3 @@
-"""Scenes and scheduled smart scenes."""
-
 from enum import StrEnum
 from typing import Literal, Self
 from uuid import UUID

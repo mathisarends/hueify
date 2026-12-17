@@ -7,19 +7,11 @@ _MAX_PENDING = 16
 
 
 class Notices[T]:
-    """Diagnostics from Hueify itself, for any number of watches.
-
-    Watching them neither opens a connection nor waits for one. A consumer that
-    falls behind misses the oldest notices and always gets the latest.
-    """
-
     def __init__(self) -> None:
         self._subscriptions: tuple[Subscription[T], ...] = ()
         self._closed = False
 
     def watch(self, *, current: Callable[[], T] | None = None) -> Watch[T]:
-        """Follow the notices, beginning with the ``current`` one if there is any."""
-
         async def subscribe() -> Subscription[T]:
             if self._closed:
                 raise RuntimeError("Cannot subscribe after the client has closed")
@@ -38,7 +30,6 @@ class Notices[T]:
             subscription.offer(notice)
 
     def close(self) -> None:
-        """End every watch after the notices it has yet to read."""
         self._closed = True
         for subscription in self._subscriptions:
             subscription.end()

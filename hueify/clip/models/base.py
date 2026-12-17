@@ -19,12 +19,10 @@ from hueify.errors import BridgeError
 BRIDGE_READ_CONTEXT = object()
 FALLBACK_TAG = "other"
 
-# CLIP v2 fixes the JSON field names, so keep the unit in the type.
 type Milliseconds = int
 
 
 def resource_discriminator(variants: object) -> Discriminator:
-    """Use the union's declared tags for both bridge payloads and model instances."""
     tags: set[str] = set()
     for variant in get_args(variants):
         for metadata in get_args(variant)[1:]:
@@ -43,19 +41,12 @@ def resource_discriminator(variants: object) -> Discriminator:
 
 
 class HueModel(BaseModel):
-    """Base for Hue payloads that preserves fields added by bridge firmware."""
-
     model_config = ConfigDict(extra="allow")
 
 
 class HueRequest(HueModel):
-    """Typed write payloads reject unknown fields; use raw requests to extend them."""
-
     @model_validator(mode="after")
-    def _reject_nested_extras(self, info: ValidationInfo) -> Self:
-        # Some schema fragments also appear inside snapshots and events. Bridge
-        # reads need both storage and serialization of extensions, so reject
-        # extras here rather than disabling their serializer with extra=forbid.
+    def _reject_extras_outside_bridge_reads(self, info: ValidationInfo) -> Self:
         if info.context is BRIDGE_READ_CONTEXT:
             return self
         errors = list(_request_extra_errors(self))
@@ -65,21 +56,19 @@ class HueRequest(HueModel):
 
 
 def _request_extra_errors(value: object, path: tuple = ()):
-    if isinstance(value, HueModel) and type(value) is not HueModel:
-        for name, extra in (value.model_extra or {}).items():
-            yield {"type": "extra_forbidden", "loc": (*path, name), "input": extra}
-        for name in type(value).model_fields:
-            yield from _request_extra_errors(getattr(value, name), (*path, name))
-    elif isinstance(value, (list, tuple)):
-        for index, item in enumerate(value):
-            yield from _request_extra_errors(item, (*path, index))
+    match value:
+        case HueModel() if type(value) is not HueModel:
+            for name, extra in (value.model_extra or {}).items():
+                yield {"type": "extra_forbidden", "loc": (*path, name), "input": extra}
+            for name in type(value).model_fields:
+                yield from _request_extra_errors(getattr(value, name), (*path, name))
+        case list() | tuple():
+            for index, item in enumerate(value):
+                yield from _request_extra_errors(item, (*path, index))
 
 
 class ResourceUpdate(HueModel):
-    """Explicit partial write for resources with an unspecified public schema.
-
-    Firmware fields are accepted without treating a read snapshot as a request.
-    """
+    pass
 
 
 class ResourceType(StrEnum):
@@ -130,7 +119,6 @@ class ResourceType(StrEnum):
 
     @classmethod
     def _missing_(cls, value: object) -> Self | None:
-        """Retain resource types added by firmware without losing known enums."""
         if not isinstance(value, str):
             return None
         member = str.__new__(cls, value)
@@ -157,7 +145,6 @@ class HueApiResponse[T: BaseModel](HueModel):
     data: list[T] = Field(default_factory=list)
 
     def raise_for_errors(self) -> None:
-        """Raise with every bridge error, including partial-success responses."""
         if self.errors:
             raise BridgeError(self.errors)
 
@@ -176,16 +163,12 @@ class IdentifyAction(HueModel):
 
 
 class HueResource(HueModel):
-    """A CLIP resource, including resource types from newer firmware."""
-
     id: UUID
     type: ResourceType
     id_v1: str | None = None
 
 
 class NamedResource(HueResource):
-    """Base for resources that carry a stable ID and a user-visible name."""
-
     metadata: NamedMetadata
 
     @property
@@ -210,12 +193,10 @@ class EnabledRequest(HueRequest):
 
 
 class EnabledUpdate(EnabledRequest):
-    """Request for services whose only writable setting is enabled."""
+    pass
 
 
 class HueEvent(HueResource):
-    """A partial resource change, with its envelope action and timestamp."""
-
     operation: str | None = None
     creationtime: datetime | None = None
 

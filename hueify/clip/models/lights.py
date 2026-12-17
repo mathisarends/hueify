@@ -1,5 +1,3 @@
-"""Light state, updates, effects and events."""
-
 from enum import StrEnum
 from typing import Literal
 
@@ -127,15 +125,13 @@ class EffectAction(HueModel):
 
 
 class EffectActionState(HueModel):
-    """An action reported by the bridge, which may contain only capabilities."""
-
     effect: str | None = None
     effect_values: list[str] | None = None
     parameters: EffectParameters | None = None
 
 
 class EffectStatus(EffectActionState):
-    """The current effect state reported by the bridge."""
+    pass
 
 
 class EffectsV2State(HueModel):
@@ -290,12 +286,6 @@ class LightMetadataUpdate(HueRequest):
 
 
 class LightStateMixin:
-    """Flattened accessors for resources whose state lives in optional sub-models.
-
-    Mixed into pydantic models alongside BaseModel; declares no fields of its
-    own, so it never conflicts with the fields it reads off ``self``.
-    """
-
     on: OnState | None
     dimming: DimmingState | DimmingEventState | None
     color_temperature: ColorTemperatureState | None

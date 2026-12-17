@@ -1,5 +1,3 @@
-"""The catalog of every CLIP v2 resource."""
-
 import ssl
 from contextlib import AsyncExitStack
 from types import TracebackType
@@ -27,12 +25,6 @@ class _Session(Protocol):
 
 
 class ClipClient:
-    """One bridge session: typed endpoints, raw JSON and the event stream.
-
-    ``Hue`` builds on this client and exposes it as ``hue.clip``. Use it for
-    resources and fields that the handles do not cover.
-    """
-
     def __init__(
         self,
         credentials: HueBridgeCredentials,
@@ -59,7 +51,6 @@ class ClipClient:
         self.raw = RawClient(http)
         self.resources = Inventory(http)
 
-        # Lights, groups and scenes
         self.lights = WritableEndpoint(http, "light", m.Light, update=m.LightUpdate)
         self.grouped_lights = WritableEndpoint(
             http, "grouped_light", m.GroupedLight, update=m.LightUpdate
@@ -81,7 +72,6 @@ class ClipClient:
             create=m.SmartSceneCreate,
         )
 
-        # Entertainment
         self.entertainment = WritableEndpoint(
             http,
             "entertainment_configuration",
@@ -92,7 +82,6 @@ class ClipClient:
             http, "entertainment", m.Entertainment, update=m.ResourceUpdate
         )
 
-        # Devices and the bridge itself
         self.devices = DeletableEndpoint(
             http, "device", m.Device, update=m.DeviceUpdate
         )
@@ -114,7 +103,6 @@ class ClipClient:
             http, "service_group", m.ServiceGroup, update=m.ServiceGroupUpdate
         )
 
-        # Sensors and buttons
         self.motions = WritableEndpoint(http, "motion", m.Motion, update=m.MotionUpdate)
         self.camera_motions = WritableEndpoint(
             http, "camera_motion", m.CameraMotion, update=m.EnabledUpdate
@@ -151,7 +139,6 @@ class ClipClient:
             update=m.SwitchInputConfigurationUpdate,
         )
 
-        # Motion areas
         self.convenience_area_motions = WritableEndpoint(
             http,
             "convenience_area_motion",
@@ -174,7 +161,6 @@ class ClipClient:
             update=m.EnabledUpdate,
         )
 
-        # Connectivity
         self.zigbee_connectivity = WritableEndpoint(
             http,
             "zigbee_connectivity",
@@ -201,7 +187,6 @@ class ClipClient:
             http, "matter_fabric", m.MatterFabric, update=m.ResourceUpdate
         )
 
-        # Automation
         self.behavior_scripts = WritableEndpoint(
             http, "behavior_script", m.BehaviorScript, update=m.ResourceUpdate
         )
@@ -230,17 +215,14 @@ class ClipClient:
         await self.close()
 
     def adopt(self, session: _Session) -> None:
-        """Close the session together with this client, while it can still send."""
         if self._closed:
             raise RuntimeError("Cannot open a session after the client has closed")
         self._sessions.add(session)
 
     async def application_id(self) -> str | None:
-        """Ask the bridge for the ID it uses in fields such as ``active_streamer``."""
         return await self._http.application_id()
 
     async def close(self) -> None:
-        """Close sessions, events and HTTP, even if one of them fails."""
         self._closed = True
         sessions = tuple(self._sessions)
         self._sessions.clear()

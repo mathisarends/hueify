@@ -1,5 +1,3 @@
-"""Apply reusable colors through a single command."""
-
 import asyncio
 
 from hueify import Color, Hue

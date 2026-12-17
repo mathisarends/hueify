@@ -1,5 +1,3 @@
-"""Discover all bridge resources and resolve their owner references."""
-
 import asyncio
 
 from hueify import Hue

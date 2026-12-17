@@ -8,8 +8,6 @@ from hueify.entertainment.protocol import Frame
 
 @dataclass(frozen=True, slots=True)
 class Tick:
-    """Timing for a frame, measured with the monotonic clock."""
-
     index: int
     elapsed: float
     delta: float

@@ -8,16 +8,6 @@ from hueify.clip.events.subscription import Subscription
 
 
 class Watch[T](AsyncIterator[T]):
-    """One subscription for one consumer, read with ``async for``.
-
-    Creating a watch does nothing yet. The first read subscribes. To subscribe
-    before you trigger a change, enter the watch with ``async with``: the block
-    starts once the subscription is ready and releases it on the way out.
-
-    Without the block, a watch ends with ``aclose()``, with its source or when the
-    task reading it is cancelled. Every call of ``watch()`` returns a new one.
-    """
-
     def __init__(self, subscribe: Callable[[], Awaitable[Subscription[T]]]) -> None:
         self._subscription: Subscription[T] | None = None
         self._subscribe = subscribe
@@ -36,13 +26,10 @@ class Watch[T](AsyncIterator[T]):
                 subscription = await self._activate()
                 return await subscription.get()
             except asyncio.CancelledError:
-                # Leaving the block releases an entered watch, so a read that timed
-                # out can be repeated. Nothing else would release a bare iterator.
                 if not self._entered:
                     self._release()
                 raise
             except BaseException:
-                # Whatever ended the iteration, the source must let go of it.
                 self._release()
                 raise
 
@@ -54,7 +41,6 @@ class Watch[T](AsyncIterator[T]):
                 subscription = await self._activate()
                 await subscription.wait_open()
             except BaseException:
-                # A failed or cancelled entry has no exit that would clean up.
                 self._release()
                 raise
             self._entered = True
@@ -69,18 +55,15 @@ class Watch[T](AsyncIterator[T]):
         await self.aclose()
 
     def __del__(self) -> None:
-        # A bare ``break`` leaves the subscription to the garbage collector.
         self._release()
 
     async def aclose(self) -> None:
-        """End the watch and discard unread items. Repeating it is harmless."""
         self._release()
 
     async def _activate(self) -> Subscription[T]:
         if self._subscription is None:
             self._subscription = await self._subscribe()
             if self._closed:
-                # Another task closed the watch in the meantime.
                 self._release()
         return self._subscription
 

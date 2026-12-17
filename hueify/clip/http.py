@@ -20,10 +20,13 @@ _WRITE_RESPONSE = TypeAdapter(HueApiResponse[ResourceIdentifier])
 
 def _write_payload(data: BaseModel) -> dict[str, Any]:
     if isinstance(data, HueRequest):
-        # Validate field values again, including any pre-built nested models.
-        values = data.model_dump(mode="python", round_trip=True, warnings=False)
-        data = type(data).model_validate(values)
+        data = _revalidated_with_nested_models(data)
     return data.model_dump(mode="json", exclude_none=True)
+
+
+def _revalidated_with_nested_models(request: HueRequest) -> HueRequest:
+    values = request.model_dump(mode="python", round_trip=True, warnings=False)
+    return type(request).model_validate(values)
 
 
 class HttpClient:
@@ -90,7 +93,6 @@ class HttpClient:
         return _WRITE_RESPONSE.validate_json(response.content)
 
     async def application_id(self) -> str | None:
-        """The ``auth_v1`` ID under which the bridge knows this application key."""
         response = await self.client.get(
             f"{self._bridge_url}/auth/v1", headers=self._headers
         )
@@ -103,7 +105,6 @@ class HttpClient:
     async def request_json(
         self, method: str, endpoint: str, data: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Send a literal JSON request below the CLIP resource root."""
         if endpoint and not re.fullmatch(
             r"[a-z][a-z0-9_]*(?:/[a-zA-Z0-9_-]+)*", endpoint
         ):
@@ -126,8 +127,6 @@ class HttpClient:
 
 
 class RawClient:
-    """Unmodeled CLIP JSON, including null values and error envelopes."""
-
     def __init__(self, http: HttpClient) -> None:
         self._http = http
 

@@ -8,14 +8,6 @@ from hueify.errors import BridgeError, HueifyError
 
 
 class RegisteredApp(BaseModel):
-    """What the bridge hands out when the link button is pressed.
-
-    The application key authorizes the REST API and the event stream. The
-    client key is the pre-shared key of the entertainment stream, and only
-    exists because registration asks for it - the bridge never reveals it
-    again.
-    """
-
     app_key: str
     client_key: str | None = None
 

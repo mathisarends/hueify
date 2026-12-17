@@ -27,8 +27,6 @@ class _EventContainer(BaseModel):
 
 
 class _BorrowedTransport(httpx2.AsyncBaseTransport):
-    """Outlives the short HTTP client of each connection; its owner closes it."""
-
     def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
         self._transport = transport
 
@@ -37,15 +35,10 @@ class _BorrowedTransport(httpx2.AsyncBaseTransport):
 
 
 _REJECTED_KEY_STATUS = frozenset({401, 403})
+_REJECTED_RESUME_STATUS = 400
 
 
 class ServerSentEventStream:
-    """A single connection to the bridge event stream.
-
-    Consuming ends when the bridge closes the stream or the connection breaks;
-    recovering from that belongs to the caller.
-    """
-
     def __init__(
         self,
         credentials: HueBridgeCredentials,
@@ -73,7 +66,6 @@ class ServerSentEventStream:
         self._last_event_id: str | None = None
 
     async def run_once(self) -> None:
-        """Consume events until the stream ends; raises when the connection fails."""
         logger.info("Connecting to event stream at %s", self._credentials.hue_bridge_ip)
         received_event = False
 
@@ -97,9 +89,8 @@ class ServerSentEventStream:
                         self._last_event_id = sse.id if resumable else None
                     self._handle_sse(sse)
         except httpx2.HTTPStatusError as error:
-            # A rejected resume request may need a fresh subscription. Network
-            # failures and server outages do not invalidate the last event ID.
-            if not received_event and error.response.status_code == 400:
+            rejected_resume = error.response.status_code == _REJECTED_RESUME_STATUS
+            if rejected_resume and not received_event:
                 self._last_event_id = None
             raise
 
@@ -111,8 +102,6 @@ class ServerSentEventStream:
     def _request_headers(self) -> dict[str, str]:
         headers = {"hue-application-key": self._credentials.hue_app_key}
         if self._last_event_id is not None:
-            # Standard SSE resume. The bridge replays its short buffer, which
-            # closes brief gaps but never guarantees a complete history.
             headers["Last-Event-ID"] = self._last_event_id
         return headers
 
@@ -143,7 +132,6 @@ class ServerSentEventStream:
 
 
 def _fits_in_header(event_id: str) -> bool:
-    """The HTTP client refuses other IDs, which would fail every reconnect."""
     return (
         event_id.isascii() and event_id.isprintable() and event_id == event_id.strip()
     )
@@ -158,7 +146,6 @@ def _raise_for_status(response: httpx2.Response) -> None:
 
 
 def _raise_for_content_type(response: httpx2.Response) -> None:
-    """Validate the response before reporting the stream as connected."""
     content_type = response.headers.get("content-type", "").partition(";")[0].strip()
     if content_type.lower() != "text/event-stream":
         raise httpx2.SSEError(

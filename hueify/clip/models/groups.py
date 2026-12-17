@@ -1,5 +1,3 @@
-"""Rooms, zones and the grouped-light service they share."""
-
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
@@ -106,8 +104,6 @@ class GroupCreate(HueRequest):
 
 
 class GroupedLight(HueResource, LightStateMixin):
-    """Aggregated light service a room, a zone or the home is controlled through."""
-
     id: UUID
     type: Literal[ResourceType.GROUPED_LIGHT] = ResourceType.GROUPED_LIGHT
     id_v1: str | None = None
@@ -122,8 +118,6 @@ class GroupedLight(HueResource, LightStateMixin):
 
 
 class GroupEvent(HueEvent):
-    """A change to a room or zone."""
-
     type: Literal[ResourceType.ROOM, ResourceType.ZONE]
     metadata: GroupMetadataUpdate | None = None
     children: list[ResourceReference] | None = None

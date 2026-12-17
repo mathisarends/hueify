@@ -1,5 +1,3 @@
-"""The union of all event models and the container the bridge sends."""
-
 from datetime import datetime
 from typing import Annotated
 
@@ -114,8 +112,6 @@ AnyHueEvent = Annotated[_EventVariants, resource_discriminator(_EventVariants)]
 
 
 class HueEventMessage(HueModel):
-    """One container of an event stream payload, holding the changed resources."""
-
     data: list[AnyHueEvent] = Field(default_factory=list)
     type: str | None = None
     creationtime: datetime | None = None

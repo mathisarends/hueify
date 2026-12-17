@@ -11,12 +11,10 @@ from hueify.entertainment.records import DTLS_1_2 as _DTLS_1_2
 
 
 class RecordAuthenticationError(Exception):
-    """A record could not be authenticated with the session key."""
+    pass
 
 
 class RecordProtection:
-    """Encrypt and authenticate DTLS records in one direction."""
-
     def __init__(self, key: bytes, implicit_iv: bytes) -> None:
         self._cipher = _AESGCM(key)
         self._implicit_iv = implicit_iv
@@ -51,8 +49,6 @@ class RecordProtection:
 
 @_dataclass(frozen=True, slots=True)
 class SessionKeys:
-    """The secrets and record protection derived for one DTLS session."""
-
     _master_secret: bytes
     _client_write_key: bytes
     _client_write_iv: bytes
@@ -61,17 +57,18 @@ class SessionKeys:
 
     @classmethod
     def derive(cls, psk: bytes, client_random: bytes, server_random: bytes) -> _Self:
+        client_first_randoms = client_random + server_random
+        server_first_randoms = server_random + client_random
         master_secret = _prf(
             _psk_premaster_secret(psk),
             _MASTER_SECRET_LABEL,
-            client_random + server_random,
+            client_first_randoms,
             length=_MASTER_SECRET_LENGTH,
         )
-        # TLS deliberately reverses the randoms between these two derivations.
         key_block = _prf(
             master_secret,
             _KEY_EXPANSION_LABEL,
-            server_random + client_random,
+            server_first_randoms,
             length=_KEY_BLOCK_LENGTH,
         )
         keys = memoryview(key_block)

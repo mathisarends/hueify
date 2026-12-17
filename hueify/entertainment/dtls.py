@@ -9,7 +9,7 @@ from collections.abc import Callable
 from enum import IntEnum
 from typing import Self
 
-from hueify.clip.events import HandshakePhase
+from hueify.clip import HandshakePhase
 from hueify.entertainment.crypto import (
     RecordAuthenticationError,
     RecordProtection,
@@ -35,6 +35,8 @@ _FLIGHT_TIMEOUT_SECONDS = 1.0
 _FLIGHT_ATTEMPTS = 4
 _SERVER_FINISHED_TIMEOUT_SECONDS = 1.0
 _RANDOM_LENGTH = 32
+_COOKIE_HELLO_MESSAGE_SEQ = 1
+_UNFRAGMENTED_OFFSET = b"\x00\x00\x00"
 _NO_SESSION_ID = b"\x00"
 _NULL_COMPRESSION_METHOD = b"\x01\x00"
 
@@ -81,8 +83,6 @@ _AUTHENTICATION_ALERTS = frozenset({20, 40, 47, 51, 71, 115})
 
 
 class DtlsPskConnection:
-    """A DTLS 1.2 PSK connection to the entertainment endpoint."""
-
     def __init__(
         self,
         transport: asyncio.DatagramTransport,
@@ -200,9 +200,7 @@ class DtlsPskConnection:
             if hello is not None:
                 self._send_record(ContentType.HANDSHAKE, hello)
                 return
-            # RFC 6347: the repeated hello continues the sequence at one and is
-            # the first message of the transcript.
-            self._message_seq = 1
+            self._message_seq = _COOKIE_HELLO_MESSAGE_SEQ
             self._transcript.clear()
             hello = self._send_handshake(
                 HandshakeType.CLIENT_HELLO, _client_hello(client_random, cookie)
@@ -232,8 +230,6 @@ class DtlsPskConnection:
         )
 
         def resend() -> None:
-            # Retransmit the same handshake messages with fresh record sequence
-            # numbers, retaining the cipher state of each original record.
             self._send_record(ContentType.HANDSHAKE, key_exchange, epoch=0)
             self._send_record(ContentType.CHANGE_CIPHER_SPEC, b"\x01", epoch=0)
             self._send_record(ContentType.HANDSHAKE, finished)
@@ -315,13 +311,14 @@ class DtlsPskConnection:
     def _send_handshake(
         self, message_type: HandshakeType, body: bytes, transcript: bool = True
     ) -> bytes:
+        length = len(body).to_bytes(3, "big")
         header = struct.pack(
             "!B3sH3s3s",
             message_type,
-            len(body).to_bytes(3, "big"),
+            length,
             self._message_seq,
-            b"\x00\x00\x00",  # fragment offset
-            len(body).to_bytes(3, "big"),  # fragment length
+            _UNFRAGMENTED_OFFSET,
+            length,
         )
         message = header + body
         self._message_seq += 1
@@ -375,10 +372,29 @@ class DtlsPskConnection:
             message = self._pending_handshakes.pop(self._receive_message_seq)
             self._receive_message_seq += 1
             messages[message.type] = message
-            # DTLS starts the transcript after its stateless cookie exchange.
-            if message.type != HandshakeType.HELLO_VERIFY_REQUEST:
+            if _belongs_to_transcript(message):
                 self._transcript.extend(message.raw)
         return messages
+
+    def _watch(self) -> None:
+        self._watcher = asyncio.create_task(self._watch_for_alerts())
+
+    async def _watch_for_alerts(self) -> None:
+        try:
+            while True:
+                datagram = await self._datagrams.receive()
+                for record in parse_records(datagram):
+                    if record.content_type != ContentType.ALERT:
+                        continue
+                    fragment = self._unprotect(record)
+                    if fragment is not None:
+                        raise _alert_error(fragment)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self._error = error
+            self._closed = True
+            logger.info("The bridge ended the entertainment stream: %s", error)
 
     def _unprotect(self, record: Record) -> bytes | None:
         if record.epoch == 0:
@@ -397,27 +413,6 @@ class DtlsPskConnection:
         except ValueError as error:
             logger.debug("Discarding an unreadable DTLS record: %s", error)
             return None
-
-    def _watch(self) -> None:
-        self._watcher = asyncio.create_task(self._watch_for_alerts())
-
-    async def _watch_for_alerts(self) -> None:
-        try:
-            while True:
-                datagram = await self._datagrams.receive()
-                for record in parse_records(datagram):
-                    if record.content_type != ContentType.ALERT:
-                        continue
-                    fragment = self._unprotect(record)
-                    if fragment is not None:
-                        raise _alert_error(fragment)
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:
-            # A failed receiver can no longer detect alerts. Surface the failure on send.
-            self._error = error
-            self._closed = True
-            logger.info("The bridge ended the entertainment stream: %s", error)
 
 
 class _Datagrams(asyncio.DatagramProtocol):
@@ -503,3 +498,7 @@ def _handshake_random() -> bytes:
 
 def _name(message_type: HandshakeType) -> str:
     return message_type.name.lower().replace("_", " ")
+
+
+def _belongs_to_transcript(message: HandshakeMessage) -> bool:
+    return message.type != HandshakeType.HELLO_VERIFY_REQUEST

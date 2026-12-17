@@ -1,5 +1,3 @@
-"""The client that applications use."""
-
 import ssl
 from types import TracebackType
 from typing import Self
@@ -23,18 +21,6 @@ from hueify.sensors import (
 
 
 class Hue:
-    """Find and control everything on one Hue bridge.
-
-    Credentials come from the arguments, then from ``HUE_BRIDGE_IP`` and
-    ``HUE_APP_KEY`` in the environment or a ``.env`` file. Only entertainment
-    streaming needs ``HUE_CLIENT_KEY``.
-
-    Creating a client sends nothing. All handles share its connection, and the
-    first ``watch`` opens the one event stream. ``events`` controls and observes
-    that stream. ``clip`` gives access to resources without a handle and to
-    filtered watches, ``raw`` to plain JSON.
-    """
-
     def __init__(
         self,
         bridge_ip: str | None = None,
@@ -74,7 +60,6 @@ class Hue:
         self.entertainment = EntertainmentAreas(clip)
 
     def watch(self) -> Watch[HueEvent]:
-        """Iterate over the changes of every resource on the bridge."""
         return self.events.watch("*", HueEvent)
 
     async def __aenter__(self) -> Self:

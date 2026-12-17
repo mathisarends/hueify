@@ -7,8 +7,6 @@ from hueify.errors import EventOverflowError
 
 
 class Watcher[T: HueEvent](Subscription[T]):
-    """A subscription to matching bridge events, which must not get lost silently."""
-
     def __init__(
         self,
         model: type[T],
@@ -24,7 +22,6 @@ class Watcher[T: HueEvent](Subscription[T]):
         self._resource_ids = resource_ids
 
     def offer(self, item: HueEvent) -> None:
-        """Buffer a matching event, or end the subscription if there is no room."""
         if not isinstance(item, self._model) or not self._covers(item):
             return
         if self.full:

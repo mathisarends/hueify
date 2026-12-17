@@ -1,5 +1,3 @@
-"""Run with `uv run python benchmarks/clip_v2.py`; no bridge is contacted."""
-
 import asyncio
 import gc
 import json
@@ -42,33 +40,6 @@ class MemoryTransport(httpx2.AsyncBaseTransport):
     async def _stream(self) -> AsyncIterator[bytes]:
         while True:
             yield await self.events.get()
-
-
-async def measure(
-    label: str, operation: Callable[[], Awaitable[object]], iterations: int
-) -> None:
-    for _ in range(10):
-        await operation()
-    samples = []
-    for _ in range(SAMPLES):
-        gc.collect()
-        started = perf_counter()
-        for _ in range(iterations):
-            await operation()
-        samples.append((perf_counter() - started) / iterations * 1_000_000)
-    print(f"{label}: {median(samples):.2f} us/op")
-
-
-def measure_peak_memory(label: str, operation: Callable[[], object]) -> None:
-    peaks = []
-    for _ in range(SAMPLES):
-        gc.collect()
-        tracemalloc.start()
-        result = operation()
-        peaks.append(tracemalloc.get_traced_memory()[1] / 1024)
-        tracemalloc.stop()
-        del result
-    print(f"{label}: {median(peaks):.1f} KiB peak Python allocations")
 
 
 async def main() -> None:
@@ -139,6 +110,33 @@ async def main() -> None:
             await measure(
                 "Light update via watch() (in-memory SSE)", receive_change, 2000
             )
+
+
+async def measure(
+    label: str, operation: Callable[[], Awaitable[object]], iterations: int
+) -> None:
+    for _ in range(10):
+        await operation()
+    samples = []
+    for _ in range(SAMPLES):
+        gc.collect()
+        started = perf_counter()
+        for _ in range(iterations):
+            await operation()
+        samples.append((perf_counter() - started) / iterations * 1_000_000)
+    print(f"{label}: {median(samples):.2f} us/op")
+
+
+def measure_peak_memory(label: str, operation: Callable[[], object]) -> None:
+    peaks = []
+    for _ in range(SAMPLES):
+        gc.collect()
+        tracemalloc.start()
+        result = operation()
+        peaks.append(tracemalloc.get_traced_memory()[1] / 1024)
+        tracemalloc.stop()
+        del result
+    print(f"{label}: {median(peaks):.1f} KiB peak Python allocations")
 
 
 if __name__ == "__main__":

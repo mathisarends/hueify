@@ -1,5 +1,3 @@
-"""Read current power before flipping it."""
-
 import asyncio
 
 from hueify import Hue

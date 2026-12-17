@@ -1,10 +1,3 @@
-"""Typed CLIP v2 payloads: snapshots, requests and events.
-
-Field definitions follow the public OpenHue specification. See
-docs/clip-v2-coverage.md for the pinned revision and what is left to verify.
-Optional state fields also accommodate services with differing capabilities.
-"""
-
 from hueify.clip.models.automation import (
     BehaviorDependee,
     BehaviorInstance,

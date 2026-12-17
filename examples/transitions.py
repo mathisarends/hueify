@@ -1,5 +1,3 @@
-"""Use seconds or timedelta for transitions performed by the bridge."""
-
 import asyncio
 from datetime import timedelta
 

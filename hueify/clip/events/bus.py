@@ -11,12 +11,6 @@ type EventResourceType = ResourceType | str
 
 
 class EventBus:
-    """Hands each bridge event to the watchers of its type, and to those of ``"*"``.
-
-    Every watcher buffers up to ``capacity`` events of its own, so delivery never
-    waits for a consumer.
-    """
-
     def __init__(self, capacity: int = DEFAULT_EVENT_QUEUE_SIZE) -> None:
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1:
             raise ValueError("The event queue size must be a positive integer")
@@ -34,7 +28,6 @@ class EventBus:
         *,
         resource_ids: Collection[UUID] | None = None,
     ) -> Watcher[T]:
-        """Buffer matching events from now on, until the watcher ends."""
         watcher = Watcher(
             model,
             resource_type=str(resource_type),
@@ -54,7 +47,6 @@ class EventBus:
             watcher.open()
 
     def close_watchers(self, error: Exception | None = None) -> None:
-        """Raise the error after the buffered events, or discard them without one."""
         for watcher in self._watchers:
             watcher.end(error, discard=error is None)
 
