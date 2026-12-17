@@ -47,7 +47,7 @@ jobs:
   checks:
     name: Release checks
     needs: validate
-    uses: ./.github/workflows/ci.yaml
+    uses: ./.github/workflows/ci.yml
 
   build:
     name: Build and verify distributions
