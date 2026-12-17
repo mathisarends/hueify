@@ -12,8 +12,6 @@ from hueify import Hue
 
 @dataclass(slots=True)
 class Wire:
-    """A bridge that answers with prepared replies and records every request."""
-
     requests: list[httpx2.Request] = field(default_factory=list)
     replies: list[httpx2.Response | httpx2.RequestError] = field(default_factory=list)
 
@@ -61,7 +59,6 @@ async def hue(wire: Wire) -> AsyncIterator[Hue]:
 
 @pytest.fixture
 def without_stored_credentials(tmp_path, monkeypatch) -> None:
-    """Hide the environment and any ``.env`` in the working directory."""
     monkeypatch.delenv("HUE_BRIDGE_IP", raising=False)
     monkeypatch.delenv("HUE_APP_KEY", raising=False)
     monkeypatch.delenv("HUE_CLIENT_KEY", raising=False)

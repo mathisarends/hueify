@@ -1,5 +1,3 @@
-"""One resource, addressed by its ID."""
-
 from abc import ABC, abstractmethod
 from uuid import UUID
 
@@ -10,11 +8,6 @@ from hueify.handles.observable import Observable
 
 
 class Handle[E: HueEvent](Observable[E]):
-    """A stable ID and the name it was found under, never cached state.
-
-    Two handles are equal if they address the same resource.
-    """
-
     kind: ResourceType
     event_model: type[E]
 
@@ -45,7 +38,6 @@ class Handle[E: HueEvent](Observable[E]):
 
     @property
     def name(self) -> str | None:
-        """The name at lookup time, or ``None`` if the handle came from an ID."""
         return self._name
 
 
@@ -58,5 +50,4 @@ class ModelHandle[R: HueResource, E: HueEvent](Handle[E], ABC):
         """The endpoint that serves this resource type."""
 
     async def read(self) -> R:
-        """Fetch the current state from the bridge."""
         return await single(self._endpoint.get(self.id))

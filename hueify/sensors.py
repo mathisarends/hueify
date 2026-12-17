@@ -1,5 +1,3 @@
-"""Sensors and buttons. They have no name of their own and go by their device."""
-
 from __future__ import annotations
 
 import builtins
@@ -44,7 +42,6 @@ class MotionSensor(Sensor[m.Motion, m.MotionUpdate, m.MotionEvent]):
     update_model = m.MotionUpdate
 
     async def set_sensitivity(self, value: int) -> None:
-        """Set a level between 0 and the ``sensitivity_max`` of the sensor."""
         sensitivity = m.MotionSensitivityUpdate(sensitivity=value)
         await self._update(m.MotionUpdate(sensitivity=sensitivity))
 
@@ -74,8 +71,6 @@ class LightLevelSensor(Sensor[m.LightLevel, m.EnabledUpdate, m.LightLevelEvent])
 
 
 class Button(ModelHandle[m.Button, m.ButtonEvent]):
-    """One key of a switch. A dimmer switch has four."""
-
     kind = m.ResourceType.BUTTON
     event_model = m.ButtonEvent
 
@@ -92,7 +87,6 @@ class Button(ModelHandle[m.Button, m.ButtonEvent]):
 
     @property
     def control(self) -> int | None:
-        """The position on the device, counted from 1, if the lookup returned it."""
         return self._control
 
     @property
@@ -149,7 +143,6 @@ class Buttons(_OwnedCollection[Button, m.Button, m.ButtonEvent]):
         super().__init__(clip, Button, clip.buttons)
 
     async def by_name(self, name: str, *, control: int | None = None) -> Button:
-        """Find a button by its device. Pass control if the device has several."""
         buttons = await self.list()
         if control is not None:
             buttons = [button for button in buttons if button.control == control]

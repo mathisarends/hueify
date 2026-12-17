@@ -29,8 +29,6 @@ _BLACK: Rgb = (0.0, 0.0, 0.0)
 
 
 class Frame:
-    """The mutable colors of one entertainment area."""
-
     def __init__(self, channel_ids: Iterable[int]) -> None:
         self._colors: dict[int, Rgb] = {
             _validated_channel_id(channel_id): _BLACK for channel_id in channel_ids

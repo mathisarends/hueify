@@ -1,5 +1,3 @@
-"""Rooms, zones and the whole home: lights that the bridge switches together."""
-
 from __future__ import annotations
 
 import builtins
@@ -29,8 +27,6 @@ from hueify.scenes import GroupScenes
 
 @dataclass(frozen=True, slots=True)
 class GroupState:
-    """What the lights of a group show together. Empty groups report ``None``."""
-
     id: UUID
     name: str
     is_on: bool | None = None
@@ -79,12 +75,6 @@ class _SharedLightControl(LightControl):
 
 
 class Home(_SharedLightControl):
-    """Every light of the bridge, switched with one request.
-
-    This includes lights that belong to no room. The first command asks the
-    bridge for the service that all lights share.
-    """
-
     def __init__(self, clip: ClipClient) -> None:
         self._clip = clip
         self._grouped_light_id = None
@@ -130,7 +120,6 @@ class Group[G: m.Group, E: m.HueEvent](Handle[E], _SharedLightControl):
         fade: Duration | None = None,
         dynamic: bool = False,
     ) -> None:
-        """Find a scene of this group by name and show it."""
         scene = await self.scenes.by_name(name)
         await scene.activate(brightness=brightness, fade=fade, dynamic=dynamic)
 
@@ -148,12 +137,6 @@ class Group[G: m.Group, E: m.HueEvent](Handle[E], _SharedLightControl):
 
 
 class Room(Group[m.Room, m.RoomEvent]):
-    """A place. Every device belongs to one room at most.
-
-    ``watch`` reports changes to the room itself, such as a new name. Use
-    ``room.lights.watch()`` to follow its lights.
-    """
-
     kind = m.ResourceType.ROOM
     event_model = m.RoomEvent
 
@@ -163,12 +146,6 @@ class Room(Group[m.Room, m.RoomEvent]):
 
 
 class Zone(Group[m.Zone, m.ZoneEvent]):
-    """Any combination of lights, across rooms.
-
-    ``watch`` reports changes to the zone itself, such as a new name. Use
-    ``zone.lights.watch()`` to follow its lights.
-    """
-
     kind = m.ResourceType.ZONE
     event_model = m.ZoneEvent
 
@@ -178,8 +155,6 @@ class Zone(Group[m.Zone, m.ZoneEvent]):
 
 
 class Groups(Observable[m.GroupEvent]):
-    """All rooms and zones, with rooms first."""
-
     def __init__(self, clip: ClipClient) -> None:
         super().__init__(clip.events, "*", m.GroupEvent)
         self._clip = clip
@@ -193,13 +168,11 @@ class Groups(Observable[m.GroupEvent]):
         return await _read_states(self._clip, groups)
 
     async def by_name(self, name: str) -> Room | Zone:
-        """Find a name that is unique across rooms and zones."""
         groups = await self._fetch()
         group = exact_match(name, groups, kind="group")
         return self._handle(group)
 
     async def by_id(self, resource_id: ResourceId) -> Room | Zone:
-        """Resolve the kind of a group ID before returning its handle."""
         wanted = UUID(str(resource_id))
         for group in await self._fetch():
             if group.id == wanted:
@@ -233,15 +206,11 @@ class _Groups[H: Group, G: m.Group, E: m.HueEvent](Collection[H, GroupState, E])
 
 
 class Rooms(_Groups[Room, m.Room, m.RoomEvent]):
-    """All rooms of the bridge."""
-
     def __init__(self, clip: ClipClient) -> None:
         super().__init__(clip, Room, clip.rooms)
 
 
 class Zones(_Groups[Zone, m.Zone, m.ZoneEvent]):
-    """All zones of the bridge."""
-
     def __init__(self, clip: ClipClient) -> None:
         super().__init__(clip, Zone, clip.zones)
 
@@ -261,15 +230,15 @@ async def _read_states(clip: ClipClient, groups: Sequence[m.Group]) -> list[Grou
     ]
 
 
-def _find_grouped_light(group: m.Group | m.BridgeHome) -> UUID | None:
-    for service in group.services:
-        if service.rtype is m.ResourceType.GROUPED_LIGHT:
-            return service.rid
-    return None
-
-
 def _require_grouped_light(group: m.Group | m.BridgeHome, name: str) -> UUID:
     light_id = _find_grouped_light(group)
     if light_id is None:
         raise UnsupportedCapabilityError(f"{name} has no lights to control")
     return light_id
+
+
+def _find_grouped_light(group: m.Group | m.BridgeHome) -> UUID | None:
+    for service in group.services:
+        if service.rtype is m.ResourceType.GROUPED_LIGHT:
+            return service.rid
+    return None

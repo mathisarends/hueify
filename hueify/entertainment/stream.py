@@ -11,8 +11,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Self
 from uuid import UUID
 
-from hueify.clip import ClipClient, RetryEvent
-from hueify.clip.events import HandshakePhase
+from hueify.clip import ClipClient, HandshakePhase, RetryEvent
 from hueify.clip.models import (
     EntertainmentChannel,
     EntertainmentConfiguration,
@@ -47,8 +46,6 @@ _ROLLBACK_SECONDS = 10.0
 
 
 class _Claim(Enum):
-    """What this session may still hold on the bridge."""
-
     NONE = auto()
     UNCONFIRMED = auto()
     HELD = auto()
@@ -63,8 +60,6 @@ class StreamStats:
 
 
 class EntertainmentStream:
-    """A fixed-rate streaming session for one entertainment area."""
-
     def __init__(
         self, clip: ClipClient, area_id: UUID, *, rate: int = DEFAULT_RATE
     ) -> None:
@@ -101,7 +96,6 @@ class EntertainmentStream:
 
     @property
     def area(self) -> EntertainmentConfiguration:
-        """The configuration from just before the start. Its status is not updated."""
         if self._area is None or self._frame is None:
             raise EntertainmentError("The stream is not open")
         return self._area
@@ -112,7 +106,6 @@ class EntertainmentStream:
 
     @property
     def frame(self) -> Frame:
-        """The next frame. Raises once the sender has failed."""
         if self._error is not None:
             raise EntertainmentError(
                 f"The stream stopped sending: {self._error}"
@@ -131,7 +124,6 @@ class EntertainmentStream:
 
     @property
     def error(self) -> Exception | None:
-        """The failure that stopped the sender, preserved after closing."""
         return self._error
 
     @property
@@ -152,21 +144,14 @@ class EntertainmentStream:
         self.frame.set_all(color, brightness_fraction=brightness_fraction)
 
     async def open(self) -> Self:
-        """Take the area over and start sending; calling twice is harmless."""
         async with self._lifecycle_lock:
             return await self._open()
 
     async def close(self) -> None:
-        """Stop sending and release the area, raising if release is unconfirmed.
-
-        Call again to retry a failed release. Once release is confirmed, later
-        calls have no effect.
-        """
         async with self._lifecycle_lock:
             await self._close()
 
     async def run(self, source: Renderer) -> None:
-        """Let ``source`` paint frames until the stream stops, one source at a time."""
         render = as_renderer(source)
         if not self.sending:
             await self.wait_closed()
@@ -177,12 +162,10 @@ class EntertainmentStream:
         try:
             await self.wait_closed()
         finally:
-            # A reopened stream may already have a source of its own.
             if self._render is render:
                 self._render = None
 
     async def wait_closed(self) -> None:
-        """Wait for the sender and re-raise its failure, even after close()."""
         sender = self._sender
         if sender is not None:
             try:
@@ -216,7 +199,6 @@ class EntertainmentStream:
                 async with asyncio.timeout(_ROLLBACK_SECONDS):
                     await self._release_area()
             except Exception as release_error:
-                # A cleanup failure must leave the original connection error intact.
                 reason = str(release_error) or type(release_error).__name__
                 error.add_note(f"Could not release entertainment area: {reason}")
             raise
@@ -252,7 +234,6 @@ class EntertainmentStream:
             raise
 
     async def _send_frames_forever(self) -> None:
-        """Use absolute deadlines so rendering time does not accumulate."""
         assert self._connection is not None
 
         loop = asyncio.get_running_loop()
@@ -282,6 +263,39 @@ class EntertainmentStream:
                 self._late_frames += 1
                 deadline = now + interval
 
+    async def _claim_area(self) -> None:
+        self._claim = _Claim.UNCONFIRMED
+        try:
+            await self._request(StreamAction.START)
+        except BridgeError as error:
+            self._claim = _Claim.NONE
+            raise EntertainmentError(
+                f"Could not start entertainment area: {error}"
+            ) from error
+        except (AuthenticationError, ResourceNotFoundError):
+            self._claim = _Claim.NONE
+            raise
+        self._claim = _Claim.HELD
+
+    async def _release_area(self) -> None:
+        if self._claim is _Claim.NONE:
+            return
+        if self._claim is _Claim.UNCONFIRMED and not await self._is_streamer():
+            self._claim = _Claim.NONE
+            return
+        try:
+            await self._request(StreamAction.STOP)
+        except (BridgeError, AuthenticationError, ResourceNotFoundError):
+            if not await self._bridge_reports_area_released():
+                raise
+        self._claim = _Claim.NONE
+
+    async def _bridge_reports_area_released(self) -> bool:
+        with contextlib.suppress(Exception):
+            area = await single(self._clip.entertainment.get(self._area_id))
+            return area.status == StreamingStatus.INACTIVE
+        return False
+
     async def _request(self, action: StreamAction) -> None:
         update = EntertainmentConfigurationUpdate(action=action)
         await write(self._clip.entertainment.update(self._area_id, update))
@@ -307,44 +321,7 @@ class EntertainmentStream:
         self._sender = None
         self._render = None
 
-    async def _claim_area(self) -> None:
-        self._claim = _Claim.UNCONFIRMED
-        try:
-            await self._request(StreamAction.START)
-        except BridgeError as error:
-            self._claim = _Claim.NONE
-            raise EntertainmentError(
-                f"Could not start entertainment area: {error}"
-            ) from error
-        except (AuthenticationError, ResourceNotFoundError):
-            self._claim = _Claim.NONE
-            raise
-        self._claim = _Claim.HELD
-
-    async def _release_area(self) -> None:
-        if self._claim is _Claim.NONE:
-            return
-        if self._claim is _Claim.UNCONFIRMED and not await self._is_streamer():
-            self._claim = _Claim.NONE
-            return
-        try:
-            await self._request(StreamAction.STOP)
-        except (BridgeError, AuthenticationError, ResourceNotFoundError):
-            # The bridge may have released the area before receiving our stop.
-            # Preserve the stop error if a fresh read cannot confirm that.
-            status = None
-            with contextlib.suppress(Exception):
-                area = await single(self._clip.entertainment.get(self._area_id))
-                status = area.status
-            if status != StreamingStatus.INACTIVE:
-                raise
-        self._claim = _Claim.NONE
-
     async def _is_streamer(self) -> bool:
-        """Whether a start without an answer gave the area to this application.
-
-        Stopping an area blindly could end the stream of another application.
-        """
         area = await single(self._clip.entertainment.get(self._area_id))
         if area.status == StreamingStatus.INACTIVE:
             return False

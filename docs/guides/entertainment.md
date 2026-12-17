@@ -20,6 +20,8 @@ state = await area.read()
 print(state.is_streaming)
 ```
 
+A channel's `position` places it in a cube around the viewer, with `x`, `y` and `z` from -1 to 1.
+
 ## Send colors
 
 Opening a stream takes over the area, and leaving the block gives it back:

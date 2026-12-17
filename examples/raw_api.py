@@ -1,5 +1,3 @@
-"""Use native request models and inspect the raw JSON of the same light."""
-
 import asyncio
 
 from hueify import Hue

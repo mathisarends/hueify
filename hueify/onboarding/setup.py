@@ -5,8 +5,30 @@ from hueify.onboarding import discovery, registration
 
 
 def setup() -> HueBridgeCredentials:
-    """Run the interactive onboarding and return the resulting credentials."""
     return asyncio.run(_run_setup())
+
+
+async def _run_setup() -> HueBridgeCredentials:
+    print("Hue Bridge Setup\n")
+
+    print("Searching for bridges on your network...")
+    bridges = await discovery.discover_bridges()
+
+    bridge = _select_bridge(bridges)
+    print(f"\nUsing bridge at {bridge.internalipaddress}\n")
+    print("Press the link button on your Hue Bridge, then hit Enter.")
+    input()
+
+    print("Registering app key...")
+    app = await registration.register_app_key(bridge.internalipaddress)
+
+    credentials = HueBridgeCredentials(
+        hue_bridge_ip=bridge.internalipaddress,
+        hue_app_key=app.app_key,
+        hue_client_key=app.client_key,
+    )
+    _print_credentials(credentials)
+    return credentials
 
 
 def _select_bridge(
@@ -47,26 +69,3 @@ def _print_credentials(credentials: HueBridgeCredentials) -> None:
             "\nThe client key is only needed for entertainment streaming, and the "
             "bridge never shows it again."
         )
-
-
-async def _run_setup() -> HueBridgeCredentials:
-    print("Hue Bridge Setup\n")
-
-    print("Searching for bridges on your network...")
-    bridges = await discovery.discover_bridges()
-
-    bridge = _select_bridge(bridges)
-    print(f"\nUsing bridge at {bridge.internalipaddress}\n")
-    print("Press the link button on your Hue Bridge, then hit Enter.")
-    input()
-
-    print("Registering app key...")
-    app = await registration.register_app_key(bridge.internalipaddress)
-
-    credentials = HueBridgeCredentials(
-        hue_bridge_ip=bridge.internalipaddress,
-        hue_app_key=app.app_key,
-        hue_client_key=app.client_key,
-    )
-    _print_credentials(credentials)
-    return credentials

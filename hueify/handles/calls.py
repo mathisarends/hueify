@@ -1,5 +1,3 @@
-"""Send a CLIP request and turn every kind of failure into a Hueify error."""
-
 from collections.abc import Awaitable, Generator
 from contextlib import contextmanager
 
@@ -27,17 +25,6 @@ def translated_errors() -> Generator[None]:
         raise BridgeConnectionError(str(error)) from error
 
 
-async def results[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> list[T]:
-    with translated_errors():
-        response = await request
-
-    if response.errors:
-        if response.data:
-            raise PartialFailureError(response.errors, response.data)
-        raise BridgeError(response.errors)
-    return response.data
-
-
 async def single[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> T:
     items = await results(request)
     if not items:
@@ -47,6 +34,17 @@ async def single[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> T:
 
 async def write(request: Awaitable[HueApiResponse[ResourceIdentifier]]) -> None:
     await results(request)
+
+
+async def results[T: BaseModel](request: Awaitable[HueApiResponse[T]]) -> list[T]:
+    with translated_errors():
+        response = await request
+
+    if response.errors:
+        if response.data:
+            raise PartialFailureError(response.errors, response.data)
+        raise BridgeError(response.errors)
+    return response.data
 
 
 def _from_status(error: httpx2.HTTPStatusError) -> HueifyError:

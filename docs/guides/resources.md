@@ -55,7 +55,10 @@ dimmer_up = await hue.buttons.by_name("Hall switch", control=2)
 ```
 
 A switch has several buttons under one name. `control` picks one by its position, counted
-from 1. `read_all()` skips the device names and saves a request.
+from 1. `read_all()` skips the device names and saves a request. `set_sensitivity()` takes
+a level from 0 to the `sensitivity_max` that the sensor reports.
+
+`hue.devices` lists the physical products, including the bridge itself.
 
 ```python
 device = await hue.devices.by_name("Desk")

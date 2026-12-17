@@ -1,10 +1,3 @@
-"""A UDP peer that answers the DTLS handshake the way a bridge does.
-
-Written from the specification rather than from ``dtls.py``: it frames its own
-records byte by byte and derives its own keys, so the two implementations have
-to agree on the wire, not merely on a shared helper.
-"""
-
 import asyncio
 import struct
 from collections.abc import AsyncIterator
@@ -30,6 +23,9 @@ CLIENT_KEY = "0123456789abcdef0123456789abcdef"
 APP_KEY = "the-app-key-that-is-long-enough"
 COOKIE = bytes.fromhex("cafebabe")
 RANDOM_LENGTH = 32
+DTLS_1_2 = b"\xfe\xfd"
+NO_SESSION_ID = b"\x00"
+NULL_COMPRESSION = b"\x00"
 
 CLOSE_NOTIFY = 0
 BAD_RECORD_MAC = 20
@@ -38,17 +34,6 @@ FATAL = 2
 
 
 class FakeBridge(asyncio.DatagramProtocol):
-    """The server half of a DTLS 1.2 PSK handshake, and what arrived after it.
-
-    Args:
-        client_key: The key it derives its own session from. A different one
-            than the client uses makes it behave like a bridge that was given
-            the wrong client key.
-        hellos_to_drop: How many client hellos to swallow, so retransmission
-            can be exercised.
-        alert_after_handshake: An alert to send once streaming has started.
-    """
-
     def __init__(
         self,
         client_key: str = CLIENT_KEY,
@@ -83,7 +68,6 @@ class FakeBridge(asyncio.DatagramProtocol):
 
     @asynccontextmanager
     async def listen(self) -> AsyncIterator[int]:
-        """Bind a free UDP port for the lifetime of the test."""
         loop = asyncio.get_running_loop()
         transport, _ = await loop.create_datagram_endpoint(
             lambda: self, local_addr=("127.0.0.1", 0)
@@ -92,14 +76,11 @@ class FakeBridge(asyncio.DatagramProtocol):
             yield transport.get_extra_info("socket").getsockname()[1]
 
     async def wait_for_frames(self, count: int, timeout: float = 2.0) -> list[bytes]:
-        """Wait until ``count`` frames arrived, and return them."""
         async with asyncio.timeout(timeout):
             while len(self.frames) < count:
                 self.frame_received.clear()
                 await self.frame_received.wait()
         return list(self.frames)
-
-    # -- asyncio.DatagramProtocol --
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         assert isinstance(transport, asyncio.DatagramTransport)
@@ -117,8 +98,6 @@ class FakeBridge(asyncio.DatagramProtocol):
             elif record.content_type == ContentType.APPLICATION_DATA:
                 self.frames.append(fragment)
                 self.frame_received.set()
-
-    # -- The handshake --
 
     def _handle_handshake(self, message_type: int, body: bytes, raw: bytes) -> None:
         if message_type != HandshakeType.CLIENT_HELLO:
@@ -141,7 +120,7 @@ class FakeBridge(asyncio.DatagramProtocol):
         if cookie_length == 0:
             self._send_handshake(
                 HandshakeType.HELLO_VERIFY_REQUEST,
-                b"\xfe\xfd" + bytes([len(COOKIE)]) + COOKIE,
+                DTLS_1_2 + bytes([len(COOKIE)]) + COOKIE,
             )
             return
 
@@ -149,9 +128,7 @@ class FakeBridge(asyncio.DatagramProtocol):
             self._hellos_to_drop -= 1
             return
 
-        # A repeated hello starts the transcript over, as the client's does.
-        self._transcript = bytearray(raw)
-        self._message_seq = 1
+        self._start_the_transcript_over_with(raw)
         client_random = body[2 : 2 + RANDOM_LENGTH]
         self._keys = SessionKeys.derive(self._psk, client_random, self._server_random)
         self._client_protection = self._keys.client_protection()
@@ -159,6 +136,10 @@ class FakeBridge(asyncio.DatagramProtocol):
 
         self._send_handshake(HandshakeType.SERVER_HELLO, self._server_hello())
         self._send_handshake(HandshakeType.SERVER_HELLO_DONE, b"")
+
+    def _start_the_transcript_over_with(self, repeated_hello: bytes) -> None:
+        self._transcript = bytearray(repeated_hello)
+        self._message_seq = 1
 
     def _handle_client_finished(self, verify_data: bytes, raw: bytes) -> None:
         assert self._keys is not None
@@ -182,14 +163,12 @@ class FakeBridge(asyncio.DatagramProtocol):
 
     def _server_hello(self) -> bytes:
         return (
-            b"\xfe\xfd"
+            DTLS_1_2
             + self._server_random
-            + b"\x00"  # no session id
+            + NO_SESSION_ID
             + CIPHER_SUITE
-            + b"\x00"  # no compression
+            + NULL_COMPRESSION
         )
-
-    # -- Framing, spelled out rather than shared with the client --
 
     def _send_handshake(self, message_type: int, body: bytes) -> None:
         header = (
@@ -233,7 +212,7 @@ class FakeBridge(asyncio.DatagramProtocol):
             )
         header = (
             bytes([content_type])
-            + b"\xfe\xfd"
+            + DTLS_1_2
             + self._epoch.to_bytes(2, "big")
             + self._sequence.to_bytes(6, "big")
             + len(fragment).to_bytes(2, "big")
@@ -242,7 +221,6 @@ class FakeBridge(asyncio.DatagramProtocol):
         self._transport.sendto(header + fragment, self._peer)
 
     def _read(self, record: Record) -> bytes | None:
-        """The plaintext of a client record, or None if it cannot be read."""
         if record.epoch == 0:
             return record.fragment
         if self._client_protection is None:
@@ -252,15 +230,17 @@ class FakeBridge(asyncio.DatagramProtocol):
                 record.content_type, record.fragment
             )
         except RecordAuthenticationError:
-            # What a bridge does when the client key does not match.
-            self._send_alert(BAD_RECORD_MAC)
+            self._reject_a_record_sealed_with_another_client_key()
             return None
+
+    def _reject_a_record_sealed_with_another_client_key(self) -> None:
+        self._send_alert(BAD_RECORD_MAC)
 
 
 def record(content_type: int, epoch: int, sequence: int, fragment: bytes) -> bytes:
     return (
         bytes([content_type])
-        + b"\xfe\xfd"
+        + DTLS_1_2
         + epoch.to_bytes(2, "big")
         + sequence.to_bytes(6, "big")
         + len(fragment).to_bytes(2, "big")
@@ -280,7 +260,6 @@ def handshake_message(message_type: int, message_seq: int, body: bytes) -> bytes
 
 
 def unpack_record_header(datagram: bytes) -> tuple[int, int, int, int, int]:
-    """content type, version, epoch, sequence and length of the first record."""
     content_type, version, epoch, sequence_high, sequence_low, length = struct.unpack(
         "!BHHIHH", datagram[:13]
     )

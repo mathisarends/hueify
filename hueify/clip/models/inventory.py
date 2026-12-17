@@ -1,5 +1,3 @@
-"""The union of all snapshot models in a mixed resource listing."""
-
 from typing import Annotated
 
 from pydantic import Tag

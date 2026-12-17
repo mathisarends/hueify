@@ -1,8 +1,3 @@
-"""The bridge's CLIP v2 API: typed endpoints, raw JSON and the event stream.
-
-The request and response models live in ``hueify.clip.models``.
-"""
-
 from hueify.clip.client import ClipClient
 from hueify.clip.endpoints import (
     DeletableEndpoint,
@@ -14,6 +9,7 @@ from hueify.clip.endpoints import (
 from hueify.clip.events import (
     ConnectionStatus,
     EventStream,
+    HandshakePhase,
     ReconnectPolicy,
     RetryEvent,
     Watch,
@@ -48,6 +44,7 @@ __all__ = [
     "EntertainmentConfigurationEvent",
     "EventStream",
     "GroupEvent",
+    "HandshakePhase",
     "HueEvent",
     "Inventory",
     "LightEvent",

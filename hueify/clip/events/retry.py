@@ -7,8 +7,6 @@ type HandshakePhase = Literal["cookie", "server_hello", "server_finished"]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RetryEvent:
-    """An upcoming retry. Attempts start at one and delay is in seconds."""
-
     source: Literal["sse", "entertainment"]
     attempt: int
     max_retries: int | None

@@ -13,12 +13,18 @@ import httpx2
 import pytest
 import pytest_asyncio
 
-from hueify import Hue, ReconnectPolicy
+from hueify import ReconnectPolicy
 from hueify.clip import ClipClient
 from hueify.credentials import HueBridgeCredentials
 
 BRIDGE_IP = "127.0.0.1"
 APP_KEY = "a" * 40
+
+
+def credentials_for(bridge_address: str) -> HueBridgeCredentials:
+    credentials = HueBridgeCredentials(HUE_BRIDGE_IP=BRIDGE_IP, HUE_APP_KEY=APP_KEY)
+    credentials.hue_bridge_ip = bridge_address
+    return credentials
 
 
 @pytest.fixture
@@ -89,7 +95,7 @@ async def tls_bridge(
     server = await asyncio.start_server(serve, BRIDGE_IP, 0, ssl=server_tls)
     async with server:
         port = server.sockets[0].getsockname()[1]
-        yield f"https://{BRIDGE_IP}:{port}/eventstream/clip/v2", client_tls, requests
+        yield f"{BRIDGE_IP}:{port}", client_tls, requests
 
 
 @pytest.mark.asyncio
@@ -99,19 +105,15 @@ async def tls_bridge(
     ids=["trusted-context", "verification-disabled"],
 )
 async def test_sse_connects_and_reconnects_over_tls(
-    tls_bridge, monkeypatch: pytest.MonkeyPatch, trust_bridge: bool
+    tls_bridge, trust_bridge: bool
 ) -> None:
-    url, client_tls, requests = tls_bridge
+    address, client_tls, requests = tls_bridge
     policy = ReconnectPolicy(initial_backoff=0.01, max_backoff=0.01)
     verify_ssl = client_tls if trust_bridge else False
-    async with Hue(
-        bridge_ip=BRIDGE_IP,
-        app_key=APP_KEY,
-        reconnect=policy,
-        verify_ssl=verify_ssl,
-    ) as hue:
-        monkeypatch.setattr(hue.events._stream, "_url", url)
-        await hue.events.start(timeout_seconds=2)
+    async with ClipClient(
+        credentials_for(address), reconnect=policy, verify_ssl=verify_ssl
+    ) as clip:
+        await clip.events.start(timeout_seconds=2)
         async with asyncio.timeout(2):
             for _ in range(2):
                 request = await requests.get()
@@ -120,20 +122,15 @@ async def test_sse_connects_and_reconnects_over_tls(
 
 
 @pytest.mark.asyncio
-async def test_sse_rejects_an_untrusted_bridge_certificate(
-    tls_bridge, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    url, _, requests = tls_bridge
-    async with Hue(bridge_ip=BRIDGE_IP, app_key=APP_KEY, verify_ssl=True) as hue:
-        monkeypatch.setattr(hue.events._stream, "_url", url)
+async def test_sse_rejects_an_untrusted_bridge_certificate(tls_bridge) -> None:
+    address, _, requests = tls_bridge
+    async with ClipClient(credentials_for(address), verify_ssl=True) as clip:
         with pytest.raises(httpx2.ConnectError) as caught:
-            await hue.events.start(timeout_seconds=0.5)
+            await clip.events.start(timeout_seconds=0.5)
 
-        # The wording comes from the operating system's trust store, so only
-        # the kind of failure is portable.
         assert _caused_by(caught.value, ssl.SSLCertVerificationError)
 
-        assert not hue.events.connected
+        assert not clip.events.connected
         assert requests.empty()
 
 
@@ -185,11 +182,11 @@ async def test_rest_stays_in_flight_on_the_same_http2_connection_during_sse_reco
     server = await asyncio.start_server(serve, BRIDGE_IP, 0, ssl=server_tls)
     async with server:
         port = server.sockets[0].getsockname()[1]
-        credentials = HueBridgeCredentials(HUE_BRIDGE_IP=BRIDGE_IP, HUE_APP_KEY=APP_KEY)
-        credentials.hue_bridge_ip = f"{BRIDGE_IP}:{port}"
         policy = ReconnectPolicy(initial_backoff=0.01, max_backoff=0.01)
         async with ClipClient(
-            credentials, reconnect=policy, verify_ssl=client_tls
+            credentials_for(f"{BRIDGE_IP}:{port}"),
+            reconnect=policy,
+            verify_ssl=client_tls,
         ) as clip:
             async with asyncio.timeout(2):
                 await clip.events.start(timeout_seconds=2)

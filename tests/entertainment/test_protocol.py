@@ -37,19 +37,24 @@ class TestEncodeFrame:
     def test_writes_the_documented_layout(self) -> None:
         frame = encode_frame(AREA_ID, {0: WHITE, 3: BLACK}, sequence=7)
 
+        protocol_name = b"HueStream"
+        version_2_0 = b"\x02\x00"
+        sequence_7 = b"\x07"
+        reserved = b"\x00\x00"
+        rgb_color_space = b"\x00"
+        reserved_after_color_space = b"\x00"
         assert header(frame) == (
-            b"HueStream"  # protocol name
-            b"\x02\x00"  # version 2.0
-            b"\x07"  # sequence
-            b"\x00\x00"  # reserved
-            b"\x00"  # color space: RGB
-            b"\x00"  # reserved
+            protocol_name
+            + version_2_0
+            + sequence_7
+            + reserved
+            + rgb_color_space
+            + reserved_after_color_space
         )
         assert area_id_of(frame) == str(AREA_ID)
-        assert channels_of(frame) == (
-            b"\x00\xff\xff\xff\xff\xff\xff"  # channel 0, full white
-            b"\x03\x00\x00\x00\x00\x00\x00"  # channel 3, black
-        )
+        channel_0_full_white = b"\x00\xff\xff\xff\xff\xff\xff"
+        channel_3_black = b"\x03\x00\x00\x00\x00\x00\x00"
+        assert channels_of(frame) == channel_0_full_white + channel_3_black
 
     def test_length_is_the_header_plus_seven_bytes_per_channel(self) -> None:
         frame = encode_frame(AREA_ID, dict.fromkeys(range(5), WHITE))

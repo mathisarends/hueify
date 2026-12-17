@@ -1,5 +1,3 @@
-"""One light: its state, capabilities and effects."""
-
 from collections.abc import Sequence
 from typing import Literal
 
@@ -21,17 +19,10 @@ _UNREACHABLE = {"disconnected", "connectivity_issue"}
 
 
 class Light(Handle[m.LightEvent], LightControl):
-    """A single light."""
-
     kind = m.ResourceType.LIGHT
     event_model = m.LightEvent
 
     async def read(self, *, include_reachability: bool = False) -> LightState:
-        """Fetch the current state.
-
-        Reachability costs a second request, because the bridge reports it for
-        the device and not for the light.
-        """
         light = await self._fetch()
         reachable = await self._is_reachable(light) if include_reachability else None
         return LightState.from_light(light, reachable=reachable)
@@ -43,11 +34,6 @@ class Light(Handle[m.LightEvent], LightControl):
     async def effect(
         self, effect: str, *, color: ColorLike | None = None, speed: float | None = None
     ) -> None:
-        """Switch on with an effect such as ``"candle"``, at a speed from 0 to 1.
-
-        ``hue.clip.lights.get(light.id)`` lists the effects of a light under
-        ``effects_v2``.
-        """
         parameters = None
         if color is not None or speed is not None:
             parameters = m.EffectParameters(
@@ -67,7 +53,6 @@ class Light(Handle[m.LightEvent], LightControl):
         await self._send(m.LightUpdate(effects_v2=m.EffectsV2Update(action=action)))
 
     async def timed_effect(self, effect: str, *, duration: Duration) -> None:
-        """Switch on with an effect that ends by itself, such as ``"sunrise"``."""
         timed = m.TimedEffectsState(effect=effect, duration=to_milliseconds(duration))
         await self._send(m.LightUpdate(on=m.OnState(on=True), timed_effects=timed))
 
@@ -78,7 +63,6 @@ class Light(Handle[m.LightEvent], LightControl):
     async def gradient(
         self, colors: Sequence[ColorLike], *, mode: GradientMode | None = None
     ) -> None:
-        """Switch on and spread two to five colors along a light strip."""
         if not 2 <= len(colors) <= 5:
             raise ValueError("A gradient needs between 2 and 5 color points")
         points = [m.GradientPoint(color=xy_state(color)) for color in colors]
@@ -86,10 +70,6 @@ class Light(Handle[m.LightEvent], LightControl):
         await self._send(m.LightUpdate(on=m.OnState(on=True), gradient=gradient))
 
     async def set_powerup(self, preset: PowerupPreset) -> None:
-        """Choose what the light does when its power comes back.
-
-        Write a ``custom`` preset with its settings through ``hue.clip.lights``.
-        """
         if preset not in _POWERUP_PRESETS:
             raise ValueError(f"Unknown powerup preset: {preset!r}")
         await self._send(m.LightUpdate(powerup=m.PowerupState(preset=preset)))

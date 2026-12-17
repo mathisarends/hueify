@@ -1,6 +1,6 @@
-from .discovery import DiscoveredBridge, discover_bridges
-from .registration import RegisteredApp, register_app_key
-from .setup import setup
+from hueify.onboarding.discovery import DiscoveredBridge, discover_bridges
+from hueify.onboarding.registration import RegisteredApp, register_app_key
+from hueify.onboarding.setup import setup
 
 __all__ = [
     "DiscoveredBridge",

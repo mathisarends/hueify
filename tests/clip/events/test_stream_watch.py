@@ -19,8 +19,7 @@ from hueify import (
 )
 from hueify.clip import EventStream
 from hueify.credentials import HueBridgeCredentials
-
-from .streams import EventSource
+from tests.clip.events.streams import EventSource
 
 QUICK = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
 
@@ -33,7 +32,6 @@ def make_events(
 
 
 async def subscribed(events: EventStream) -> None:
-    """The first subscription starts the stream in the same step."""
     while not events.running:
         await asyncio.sleep(0)
 
@@ -64,7 +62,6 @@ def sse() -> EventSource:
 
 @pytest_asyncio.fixture
 async def events(sse: EventSource) -> AsyncIterator[EventStream]:
-    """A stream that must not leave a task behind."""
     stream = make_events(httpx2.MockTransport(sse.respond))
     yield stream
     async with asyncio.timeout(1):
@@ -299,7 +296,6 @@ async def cancel_the_reader(events: EventStream, lights: Watch[LightEvent]) -> N
 
 
 async def is_forgotten_after_reading(events: EventStream, sse: EventSource) -> bool:
-    """Any other subscription would keep the change until somebody reads it."""
     async with events.watch("light", LightEvent) as lights:
         sse.send(1)
         change = weakref.ref(await anext(lights))
@@ -490,12 +486,11 @@ class TestRetryDiagnostics:
             with pytest.raises(httpx2.ConnectError):
                 await events.start(timeout_seconds=1)
             seen = [await anext(retries) for _ in range(3)]
-            # The stream has given up, but a later run could still report.
-            later = asyncio.create_task(anext(retries, None))
+            report_of_a_later_run = asyncio.create_task(anext(retries, None))
             await asyncio.sleep(0)
-            assert not later.done()
+            assert not report_of_a_later_run.done()
             await events.close()
-            assert await later is None
+            assert await report_of_a_later_run is None
         assert [(retry.source, retry.attempt) for retry in seen] == [
             ("sse", 1),
             ("sse", 2),

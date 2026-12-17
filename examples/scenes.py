@@ -1,5 +1,3 @@
-"""Activate a scene within its room, then cycle its palette."""
-
 import asyncio
 
 from hueify import Hue

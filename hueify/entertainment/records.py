@@ -1,5 +1,3 @@
-"""Decode DTLS records and the complete handshake messages they carry."""
-
 import logging
 from dataclasses import dataclass
 

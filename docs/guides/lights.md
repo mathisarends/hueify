@@ -84,8 +84,8 @@ Only a single light has these:
 | `gradient(["red", "gold"])` | Spread two to five colors along a strip |
 | `set_powerup("last_on_state")` | Choose what happens when the power comes back |
 
-`state.capabilities` says whether a light supports effects or gradients. The names of its
-effects are in the [native model](../clip-v2-coverage.md):
+`speed` runs from 0 to 1. `state.capabilities` says whether a light supports effects or
+gradients. The names of its effects are in the [native model](../clip-v2-coverage.md):
 
 ```python
 response = await hue.clip.lights.get(desk.id)

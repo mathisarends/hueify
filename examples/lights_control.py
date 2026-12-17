@@ -1,5 +1,3 @@
-"""Use absolute settings and relative steps on one light."""
-
 import asyncio
 
 from hueify import Color, Hue

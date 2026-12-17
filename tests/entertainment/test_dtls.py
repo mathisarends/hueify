@@ -18,8 +18,7 @@ from hueify.entertainment.records import (
     RECORD_HEADER_LENGTH,
     parse_records,
 )
-
-from .bridge import (
+from tests.entertainment.bridge import (
     APP_KEY,
     CLIENT_KEY,
     CLOSE_NOTIFY,
@@ -32,6 +31,11 @@ from .bridge import (
 
 DTLS_1_2_ON_THE_WIRE = 0xFEFD
 RANDOM_LENGTH = 32
+CLIENT_VERSION = DTLS_1_2_ON_THE_WIRE.to_bytes(2, "big")
+LENGTH_OF_ONE_SUITE = b"\x00\x02"
+ONLY_THE_NULL_COMPRESSION_METHOD = b"\x01\x00"
+FIRST_MESSAGE_SEQ = b"\x00\x00"
+UNFRAGMENTED_OFFSET = b"\x00\x00\x00"
 
 
 class TestHandshakeOrdering:
@@ -100,7 +104,6 @@ class TestHandshakeOrdering:
 
 
 async def first_client_hello() -> bytes:
-    """The first datagram a connect attempt puts on the wire, against a deaf peer."""
     received: asyncio.Queue[bytes] = asyncio.Queue()
 
     class Deaf(asyncio.DatagramProtocol):
@@ -124,8 +127,6 @@ async def first_client_hello() -> bytes:
 
 
 class TestClientHelloOnTheWire:
-    """Pins the bytes the bridge has to recognize, without a peer to parse them."""
-
     @pytest.mark.asyncio
     async def test_is_one_dtls_1_2_handshake_record(self) -> None:
         first_datagram = await first_client_hello()
@@ -144,14 +145,14 @@ class TestClientHelloOnTheWire:
         first_datagram = await first_client_hello()
 
         body = first_datagram[RECORD_HEADER_LENGTH + HANDSHAKE_HEADER_LENGTH :]
-        cookie_length = body[2 + RANDOM_LENGTH + 1]
-        suites_at = 2 + RANDOM_LENGTH + 2 + cookie_length
+        first_hello_cookie_length = body[2 + RANDOM_LENGTH + 1]
+        suites_at = 2 + RANDOM_LENGTH + 2 + first_hello_cookie_length
 
-        assert body[:2] == b"\xfe\xfd"  # client version
-        assert cookie_length == 0  # the first hello has no cookie yet
-        assert body[suites_at : suites_at + 2] == b"\x00\x02"  # two bytes of suites
+        assert body[:2] == CLIENT_VERSION
+        assert first_hello_cookie_length == 0
+        assert body[suites_at : suites_at + 2] == LENGTH_OF_ONE_SUITE
         assert body[suites_at + 2 : suites_at + 4] == CIPHER_SUITE
-        assert body[suites_at + 4 :] == b"\x01\x00"  # one compression method: none
+        assert body[suites_at + 4 :] == ONLY_THE_NULL_COMPRESSION_METHOD
 
     @pytest.mark.asyncio
     async def test_the_handshake_starts_at_message_zero(self) -> None:
@@ -160,8 +161,9 @@ class TestClientHelloOnTheWire:
         message = first_datagram[RECORD_HEADER_LENGTH:]
 
         assert message[0] == HandshakeType.CLIENT_HELLO
-        assert message[4:6] == b"\x00\x00"  # message_seq
-        assert message[6:9] == b"\x00\x00\x00"  # fragment offset
+        message_seq, fragment_offset = message[4:6], message[6:9]
+        assert message_seq == FIRST_MESSAGE_SEQ
+        assert fragment_offset == UNFRAGMENTED_OFFSET
 
 
 @asynccontextmanager
@@ -243,15 +245,9 @@ class TestHandshake:
             assert bridge.client_finished_verified is True
 
     @pytest.mark.asyncio
-    async def test_a_client_key_the_bridge_does_not_share_is_reported_as_such(
+    async def test_a_client_key_from_another_registration_names_the_key_pairing(
         self, impatient_handshake: None
     ) -> None:
-        """A key left over from an earlier registration looks exactly like this.
-
-        The bridge keeps one client key per application key, finds the identity,
-        derives a session from the *other* key and cannot read the client's
-        Finished - so the message has to name the pairing, not just the key.
-        """
         bridge = FakeBridge(client_key="ff" * 16)
         async with bridge.listen() as port:
             with pytest.raises(EntertainmentAuthenticationError) as error:
@@ -337,16 +333,14 @@ class TestAfterTheHandshake:
 
 
 class TestFakeBridgeIsNotFoolingItself:
-    """The peer has to be a peer: unreadable records make it complain."""
-
     @pytest.mark.asyncio
     async def test_it_notices_records_it_cannot_decrypt(self) -> None:
         bridge = FakeBridge()
         async with connected(bridge) as connection:
-            # Bypass send() to deliver a record with an invalid authentication tag.
-            connection._transport.sendto(
-                record(ContentType.APPLICATION_DATA, 1, 1, bytes(32))
+            record_with_an_invalid_tag = record(
+                ContentType.APPLICATION_DATA, 1, 1, bytes(32)
             )
+            connection._transport.sendto(record_with_an_invalid_tag)
             await wait_for_alert(connection)
             assert isinstance(connection.error, EntertainmentAuthenticationError)
             assert "bad record mac" in str(connection.error)

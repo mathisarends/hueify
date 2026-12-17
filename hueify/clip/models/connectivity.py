@@ -1,5 +1,3 @@
-"""Radio links and the HomeKit and Matter integrations."""
-
 from datetime import datetime
 from typing import Literal
 

@@ -1,5 +1,3 @@
-"""Motion, climate, contact and button services."""
-
 from datetime import datetime
 from typing import Literal
 
@@ -232,8 +230,6 @@ class Tamper(OwnedResource):
 
 
 class SwitchInputConfiguration(OwnedResource):
-    """New wall-switch configuration; switch_mode values depend on the bridge."""
-
     type: Literal[ResourceType.SWITCH_INPUT_CONFIGURATION] = (
         ResourceType.SWITCH_INPUT_CONFIGURATION
     )

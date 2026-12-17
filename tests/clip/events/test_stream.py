@@ -4,7 +4,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx2
 import pytest
@@ -18,17 +18,24 @@ from hueify.clip.events import (
 )
 from hueify.clip.models import LightEvent, ResourceType
 from hueify.credentials import HueBridgeCredentials
+from tests.clip.events.streams import (
+    ScriptedBridge,
+    managed_stream,
+    never_answer,
+    never_returns,
+    open_then_fail,
+    refuse,
+    reject_key,
+    stay_open,
+)
 
-from .streams import managed_stream
-
-# Keeps the supervisor's backoff below a millisecond so tests stay fast.
 INSTANT_RETRY = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001)
+NO_RETRY_WITHIN_A_TEST = ReconnectPolicy(
+    initial_backoff=60, max_backoff=60, max_retries=0
+)
 
 
-class _FakeClock:
-    """Replays fixed `time.monotonic()` readings so "healthy" uptime can be
-    simulated without the test actually waiting for it."""
-
+class _ReplayedMonotonicClock:
     def __init__(self, readings: list[float]) -> None:
         self._readings = readings
         self._index = 0
@@ -39,15 +46,7 @@ class _FakeClock:
         return reading
 
 
-class _FakeModule:
-    """Delegates to a real module except for the overridden attributes.
-
-    Patching `time.monotonic` or `asyncio.sleep` directly would corrupt
-    asyncio's own event-loop clock, since the loop also reads them. Swapping
-    the whole `time`/`asyncio` name inside `stream.py`'s namespace for one of
-    these keeps the fake confined to the module under test.
-    """
-
+class _ModuleWithOverrides:
     def __init__(self, real_module: object, **overrides: object) -> None:
         self._real_module = real_module
         self._overrides = overrides
@@ -70,10 +69,15 @@ def make_events(
     return EventStream(credentials, policy, transport=transport)
 
 
-async def close_and_read(
+def scripted_events(
+    bridge: ScriptedBridge, policy: ReconnectPolicy | None = None
+) -> EventStream:
+    return make_events(policy, transport=bridge.transport())
+
+
+async def close_and_read_reported_retries(
     events: EventStream, retries: Watch[RetryEvent]
 ) -> list[RetryEvent]:
-    """Everything that was reported until the stream closed."""
     await events.close()
     return [retry async for retry in retries]
 
@@ -85,17 +89,8 @@ def make_light_event() -> LightEvent:
     )
 
 
-async def never_returns() -> None:
-    await asyncio.Event().wait()
-
-
 @dataclass(slots=True)
 class OneLightBridge:
-    """Sends one light event on every connection and then keeps it open.
-
-    A test can clear ``may_disconnect`` to hold up the end of a connection.
-    """
-
     connections: int = 0
     disconnecting: asyncio.Event = field(default_factory=asyncio.Event)
     may_disconnect: asyncio.Event = field(default_factory=asyncio.Event)
@@ -122,6 +117,21 @@ class OneLightBridge:
             await self.may_disconnect.wait()
 
 
+class _RedirectedToLocalBridge(httpx2.AsyncBaseTransport):
+    def __init__(self, port: int) -> None:
+        self._port = port
+        self._transport = httpx2.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        request.url = request.url.copy_with(
+            scheme="http", host="127.0.0.1", port=self._port
+        )
+        return await self._transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._transport.aclose()
+
+
 class TestStartWithTimeout:
     @pytest.mark.asyncio
     async def test_falsy_policy_still_stops_after_the_requested_limit(self) -> None:
@@ -129,126 +139,87 @@ class TestStartWithTimeout:
             def __bool__(self) -> bool:
                 return False
 
-        events = make_events(NoRetries(max_retries=0))
+        bridge = ScriptedBridge([refuse(httpx2.ConnectError("offline"))])
+        events = scripted_events(bridge, NoRetries(max_retries=0))
         async with managed_stream(events):
-            with patch.object(
-                events._stream, "run_once", side_effect=httpx2.ConnectError("offline")
-            ) as connect:
-                with pytest.raises(httpx2.ConnectError, match="offline"):
-                    await events.start(timeout_seconds=1)
-                assert not events.running
-                connect.assert_awaited_once()
+            with pytest.raises(httpx2.ConnectError, match="offline"):
+                await events.start(timeout_seconds=1)
+            assert not events.running
+            assert bridge.connections == 1
 
     @pytest.mark.asyncio
-    async def test_raises_when_the_bridge_stays_unreachable(self) -> None:
-        events = make_events(INSTANT_RETRY)
+    async def test_waiting_in_vain_raises_but_keeps_the_stream_trying(self) -> None:
+        events = scripted_events(ScriptedBridge([never_answer]), INSTANT_RETRY)
 
-        with patch.object(
-            events._stream, "run_once", new=AsyncMock(side_effect=never_returns)
-        ):
-            with pytest.raises(TimeoutError):
-                await events.start(timeout_seconds=0.05)
+        with pytest.raises(TimeoutError):
+            await events.start(timeout_seconds=0.05)
 
-            # Waiting in vain does not stop the stream from trying.
-            assert events.running is True
-            await events.stop()
+        assert events.running is True
+        await events.stop()
 
     @pytest.mark.asyncio
     async def test_terminal_authentication_failure_interrupts_startup_wait(
         self,
     ) -> None:
-        events = make_events(INSTANT_RETRY)
-        error = StreamAuthenticationError("rejected")
+        events = scripted_events(ScriptedBridge([reject_key]), INSTANT_RETRY)
 
-        with (
-            patch.object(events._stream, "run_once", new=AsyncMock(side_effect=error)),
-            pytest.raises(StreamAuthenticationError) as caught,
-        ):
+        with pytest.raises(StreamAuthenticationError, match="HTTP 401"):
             async with asyncio.timeout(1):
                 await events.start(timeout_seconds=30)
 
-        assert caught.value is error
         assert not events.running
         await events.stop()
 
     @pytest.mark.asyncio
     async def test_retryable_failure_allows_startup_to_wait_for_recovery(self) -> None:
-        events = make_events(INSTANT_RETRY)
-        error = httpx2.ConnectError("refused")
-        attempts = 0
+        bridge = ScriptedBridge([refuse(httpx2.ConnectError("refused")), stay_open()])
+        events = scripted_events(bridge, INSTANT_RETRY)
 
-        async def connect() -> None:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise error
-            events._connection.opened()
-            await never_returns()
-
-        with patch.object(events._stream, "run_once", side_effect=connect) as run_once:
-            async with managed_stream(events):
-                await events.start(timeout_seconds=1)
-                assert events.connected
-                assert events.last_error is None
-                assert run_once.await_count == 2
+        async with managed_stream(events):
+            await events.start(timeout_seconds=1)
+            assert events.connected
+            assert events.last_error is None
+            assert bridge.connections == 2
 
     @pytest.mark.asyncio
     async def test_startup_timeout_reports_retryable_error_and_allows_recovery(
         self,
     ) -> None:
-        events = make_events(INSTANT_RETRY)
         error = httpx2.ConnectError("refused")
         allow_connection = asyncio.Event()
-        first_attempt = True
+        bridge = ScriptedBridge([refuse(error), stay_open(after=allow_connection)])
+        events = scripted_events(bridge, INSTANT_RETRY)
 
-        async def connect() -> None:
-            nonlocal first_attempt
-            if first_attempt:
-                first_attempt = False
-                raise error
-            await allow_connection.wait()
-            events._connection.opened()
-            await never_returns()
+        async with managed_stream(events):
+            with pytest.raises(httpx2.ConnectError) as caught:
+                await events.start(timeout_seconds=0.05)
 
-        with patch.object(events._stream, "run_once", side_effect=connect):
-            async with managed_stream(events):
-                with pytest.raises(httpx2.ConnectError) as caught:
-                    await events.start(timeout_seconds=0.05)
-
-                assert caught.value is error
-                assert events.running
-                allow_connection.set()
-                assert await events.wait_connected(timeout_seconds=1)
+            assert caught.value is error
+            assert events.running
+            allow_connection.set()
+            assert await events.wait_connected(timeout_seconds=1)
 
 
 class TestReconnecting:
     @pytest.mark.asyncio
-    async def test_a_quiet_stream_is_reopened_at_once_without_a_retry(self) -> None:
-        # A backoff this long would outlast the test, and no retry is allowed
-        # at all - so the reconnect below can only be the immediate reopen.
-        policy = ReconnectPolicy(initial_backoff=60, max_backoff=60, max_retries=0)
-        events = make_events(policy)
+    async def test_a_quiet_stream_is_reopened_at_once_without_backoff_or_retry(
+        self,
+    ) -> None:
         reopened = asyncio.Event()
-        attempts = 0
+        bridge = ScriptedBridge(
+            [
+                open_then_fail(httpx2.ReadTimeout("no data")),
+                stay_open(answered=reopened),
+            ]
+        )
+        events = scripted_events(bridge, NO_RETRY_WITHIN_A_TEST)
 
-        async def go_quiet_once() -> None:
-            nonlocal attempts
-            attempts += 1
-            events._connection.opened()
-            if attempts == 1:
-                raise httpx2.ReadTimeout("no data")
-            reopened.set()
-            await never_returns()
-
-        with patch.object(
-            events._stream, "run_once", new=AsyncMock(side_effect=go_quiet_once)
-        ):
-            async with asyncio.timeout(1), events.watch_retries() as retries:
-                await events.start()
-                await reopened.wait()
-                assert events.running
-                assert events.last_error is None
-                assert await close_and_read(events, retries) == []
+        async with asyncio.timeout(1), events.watch_retries() as retries:
+            await events.start()
+            await reopened.wait()
+            assert events.running
+            assert events.last_error is None
+            assert await close_and_read_reported_retries(events, retries) == []
 
     @pytest.mark.asyncio
     async def test_a_silent_bridge_is_probed_over_a_real_connection(
@@ -257,7 +228,7 @@ class TestReconnecting:
         connections = 0
         reopened = asyncio.Event()
 
-        async def serve(
+        async def greet_and_hold_the_socket_silently(
             reader: asyncio.StreamReader, writer: asyncio.StreamWriter
         ) -> None:
             nonlocal connections
@@ -269,12 +240,13 @@ class TestReconnecting:
                 b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: hi\n\n"
             )
             await writer.drain()
-            # Say nothing more and hold the socket open until the client leaves.
             await reader.read()
             writer.close()
 
-        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        monkeypatch.setenv("NO_PROXY", "*")
+        server = await asyncio.start_server(
+            greet_and_hold_the_socket_silently, "127.0.0.1", 0
+        )
         async with server:
             port = server.sockets[0].getsockname()[1]
             policy = ReconnectPolicy(
@@ -283,65 +255,44 @@ class TestReconnecting:
                 max_backoff=60,
                 max_retries=0,
             )
-            events = make_events(policy)
-            monkeypatch.setattr(
-                events._stream, "_url", f"http://127.0.0.1:{port}/eventstream/clip/v2"
-            )
+            local_bridge = _RedirectedToLocalBridge(port)
+            events = make_events(policy, transport=local_bridge)
             async with asyncio.timeout(4), events.watch_retries() as retries:
                 await events.start(timeout_seconds=2)
                 await reopened.wait()
 
                 assert events.running
                 assert events.last_error is None
-                assert await close_and_read(events, retries) == []
+                assert await close_and_read_reported_retries(events, retries) == []
+            await local_bridge.aclose()
 
     @pytest.mark.asyncio
-    async def test_a_bridge_that_never_answers_counts_as_a_failure(self) -> None:
-        # The same timeout before the stream opened is no idle stream: the
-        # bridge accepted the connection and then said nothing at all.
-        events = make_events(INSTANT_RETRY)
+    async def test_a_read_timeout_before_the_stream_opened_counts_as_a_failure(
+        self,
+    ) -> None:
         error = httpx2.ReadTimeout("no response")
-        attempts = 0
+        bridge = ScriptedBridge([refuse(error), never_answer])
+        events = scripted_events(bridge, INSTANT_RETRY)
 
-        async def never_answer_once() -> None:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise error
-            await never_returns()
-
-        with patch.object(
-            events._stream, "run_once", new=AsyncMock(side_effect=never_answer_once)
-        ):
-            async with asyncio.timeout(1), events.watch_retries() as retries:
-                await events.start()
-                while attempts < 2:
-                    await asyncio.sleep(0)
-                assert events.last_error is error
-                retried = await close_and_read(events, retries)
+        async with asyncio.timeout(1), events.watch_retries() as retries:
+            await events.start()
+            while bridge.connections < 2:
+                await asyncio.sleep(0)
+            assert events.last_error is error
+            retried = await close_and_read_reported_retries(events, retries)
         assert [event.attempt for event in retried] == [1]
 
     @pytest.mark.asyncio
     async def test_recovers_from_an_error_nobody_anticipated(self) -> None:
-        events = make_events(INSTANT_RETRY)
-        attempts = 0
+        bridge = ScriptedBridge([refuse(RuntimeError("bug")), stay_open()])
+        events = scripted_events(bridge, INSTANT_RETRY)
 
-        async def break_once() -> None:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise RuntimeError("bug")
-            events._connection.opened()
-            await never_returns()
+        await events.start()
 
-        with patch.object(
-            events._stream, "run_once", new=AsyncMock(side_effect=break_once)
-        ):
-            await events.start()
-
-            assert await events.wait_connected(timeout_seconds=1) is True
-            assert events.running
-            await events.stop()
+        assert await events.wait_connected(timeout_seconds=1) is True
+        assert events.running
+        assert bridge.connections == 2
+        await events.stop()
 
     @pytest.mark.asyncio
     async def test_retry_count_resets_on_recovery_and_auth_failure_emits_no_retry(self):
@@ -366,7 +317,7 @@ class TestReconnecting:
             while events.running:
                 await asyncio.sleep(0)
             assert isinstance(events.last_error, StreamAuthenticationError)
-            retried = await close_and_read(events, retries)
+            retried = await close_and_read_reported_retries(events, retries)
 
         assert attempts == 4
         assert [event.attempt for event in retried] == [1, 2, 1]
@@ -375,68 +326,55 @@ class TestReconnecting:
 
 class TestBackoffReset:
     @pytest.mark.asyncio
-    async def test_resets_backoff_after_a_healthy_connection(self) -> None:
-        # Two quick failures climb the backoff ladder, a third connection is
-        # "healthy" long enough to reset it, and a fourth failure should see
-        # the delay drop back down instead of continuing to climb.
+    async def test_a_healthy_connection_drops_the_next_delay_back_to_the_start(
+        self,
+    ) -> None:
         policy = ReconnectPolicy(
             initial_backoff=0.01,
             max_backoff=1.0,
             backoff_factor=10.0,
             healthy_after=0.05,
         )
-        events = make_events(policy)
-        attempts = 0
-        delays: list[float] = []
-        real_sleep = asyncio.sleep
         reached_fourth_attempt = asyncio.Event()
-
-        async def flaky() -> None:
-            nonlocal attempts
-            attempts += 1
-            if attempts < 3:
-                raise httpx2.ConnectError("refused")
-            if attempts == 3:
-                raise httpx2.ReadError("reset")
-            reached_fourth_attempt.set()
-            await never_returns()
-
-        async def recording_sleep(delay: float) -> None:
-            # `start()` also yields via `asyncio.sleep(0)` - only the
-            # supervisor's backoff delays are of interest here.
-            if delay > 0:
-                delays.append(delay)
-            await real_sleep(0)
-
-        clock = _FakeClock(
+        bridge = ScriptedBridge(
             [
-                0,
-                0.001,  # attempt 1: 0.001s elapsed - not healthy
-                1,
-                1.001,  # attempt 2: 0.001s elapsed - not healthy
-                2,
-                102,  # attempt 3: 100s elapsed - healthy, backoff resets
-                100,  # attempt 4: started
+                refuse(httpx2.ConnectError("refused")),
+                refuse(httpx2.ConnectError("refused")),
+                refuse(httpx2.ReadError("reset")),
+                stay_open(answered=reached_fourth_attempt),
             ]
         )
+        events = scripted_events(bridge, policy)
+        backoff_delays: list[float] = []
+        real_sleep = asyncio.sleep
 
-        fake_time = _FakeModule(time, monotonic=clock)
-        fake_asyncio = _FakeModule(asyncio, sleep=recording_sleep)
+        async def record_backoff_delays(delay: float) -> None:
+            if delay > 0:
+                backoff_delays.append(delay)
+            await real_sleep(0)
+
+        short_attempts = [0, 0.001, 1, 1.001]
+        healthy_attempt = [2, 102]
+        clock = _ReplayedMonotonicClock([*short_attempts, *healthy_attempt, 100])
 
         with (
-            patch.object(events._stream, "run_once", new=AsyncMock(side_effect=flaky)),
-            patch.object(stream, "time", new=fake_time),
-            patch.object(stream, "asyncio", new=fake_asyncio),
+            patch.object(
+                stream, "time", new=_ModuleWithOverrides(time, monotonic=clock)
+            ),
+            patch.object(
+                stream,
+                "asyncio",
+                new=_ModuleWithOverrides(asyncio, sleep=record_backoff_delays),
+            ),
         ):
             await events.start()
             await asyncio.wait_for(reached_fourth_attempt.wait(), timeout=1)
             await events.stop()
 
-        # Attempt 2 climbed the ladder; attempt 3 (post-reset) drops back down
-        # to the shortest delay instead of climbing further.
-        assert len(delays) == 3
-        assert delays[2] < delays[1]
-        assert delays[2] <= policy.initial_backoff
+        climbed, after_climb, after_reset = backoff_delays
+        assert after_climb > climbed
+        assert after_reset < after_climb
+        assert after_reset <= policy.initial_backoff
 
 
 class TestGivingUp:
@@ -470,16 +408,18 @@ class TestGivingUp:
 
     @pytest.mark.asyncio
     async def test_an_unexpected_error_is_reported_once_retries_run_out(self) -> None:
-        events = make_events(ReconnectPolicy(max_retries=0))
         error = RuntimeError("bug")
+        events = scripted_events(
+            ScriptedBridge([refuse(error)]), ReconnectPolicy(max_retries=0)
+        )
 
-        with patch.object(events._stream, "run_once", new=AsyncMock(side_effect=error)):
-            await events.start()
+        await events.start()
 
-            assert events.running is False
-            assert events.last_error is error
-            assert events.connected is False
-            await events.stop()
+        assert await events.wait_connected(timeout_seconds=1) is False
+        assert events.running is False
+        assert events.last_error is error
+        assert events.connected is False
+        await events.stop()
 
 
 class TestStopping:

@@ -83,14 +83,6 @@ def load_credentials(
     app_key: str | None = None,
     client_key: str | None = None,
 ) -> HueBridgeCredentials:
-    """Read credentials from arguments, the environment and a ``.env`` file.
-
-    The client key is optional: only entertainment streaming needs it.
-
-    Raises:
-        MissingCredentialsError: If bridge IP and application key cannot both
-            be resolved.
-    """
     overrides = {
         name: value
         for name, value in (

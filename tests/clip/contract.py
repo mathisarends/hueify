@@ -1,5 +1,3 @@
-"""The endpoint inventory of an independent specification, and matching payloads."""
-
 import json
 from pathlib import Path
 from uuid import UUID
@@ -21,7 +19,6 @@ def kinds_with(method: str) -> list[str]:
 
 
 def resource_payload(kind: str) -> dict:
-    """The smallest snapshot of this type, with a field from newer firmware."""
     payload = {
         "id": str(RESOURCE_ID),
         "type": kind,

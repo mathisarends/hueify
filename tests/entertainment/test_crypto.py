@@ -49,14 +49,7 @@ class TestSessionKeys:
         assert keys.client_finished(b"a") != keys.client_finished(b"b")
 
 
-class TestBridgeInteroperability:
-    """Fixed answers from OpenSSL TLS1-PRF (SHA-256) and AES-GCM.
-
-    The simulated bridge also uses SessionKeys.derive, so a round trip alone
-    would miss swapped randoms, write keys or IVs. The vectors use the randoms
-    above and the pure PSK premaster format from RFC 4279 section 2.
-    """
-
+class TestAgainstIndependentOpenSslVectors:
     def test_both_finished_messages_match_the_handshake(
         self, keys: SessionKeys
     ) -> None:
@@ -68,7 +61,6 @@ class TestBridgeInteroperability:
         )
 
     def test_a_short_psk_sets_both_premaster_lengths(self) -> None:
-        # OpenSSL input for this key was 0002 0000 0002 aabb.
         keys = SessionKeys.derive(b"\xaa\xbb", CLIENT_RANDOM, SERVER_RANDOM)
         assert keys.client_finished(b"transcript") == bytes.fromhex(
             "dfd401e1d50b60463f26bb12"

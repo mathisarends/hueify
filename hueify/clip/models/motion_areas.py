@@ -1,5 +1,3 @@
-"""Areas that combine several motion sensors."""
-
 from typing import Literal
 
 from pydantic import Field

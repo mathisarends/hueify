@@ -1,5 +1,3 @@
-"""Entertainment areas, and the DTLS streams that drive their lights."""
-
 from hueify.entertainment.area import EntertainmentArea, EntertainmentAreas
 from hueify.entertainment.protocol import (
     MAX_CHANNELS,

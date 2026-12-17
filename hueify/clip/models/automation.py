@@ -1,5 +1,3 @@
-"""Behavior scripts and the presence they react to."""
-
 from typing import Any, Literal
 from uuid import UUID
 
@@ -28,8 +26,6 @@ class BehaviorScript(HueResource, NamedServiceMixin):
 
 
 class BehaviorDependee(ResourceReference):
-    """A behavior dependency, which firmware can wrap in a target object."""
-
     model_config = ConfigDict(from_attributes=True)
 
     rid: UUID = Field(validation_alias=AliasChoices("rid", AliasPath("target", "rid")))

@@ -7,14 +7,30 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ## Unreleased
 
+### Added
+
+- `HandshakePhase` can be imported from `hueify.clip`, next to `RetryEvent`.
+
 ### Changed
 
 - Share an HTTP/2 connection between REST requests and the event stream by default.
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.
+- Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
+  The [guides](docs/guides) document the behavior, now including a table of every
+  `ReconnectPolicy` field.
 
 ### Development
 
+- Upgrade to Smelt 0.26.0 and its YAML version 4. The house policy now forbids comments and
+  module docstrings and keeps docstrings only on interfaces. Hueify also enforces absolute
+  imports, `match` for type dispatch, named validation steps, the project exception hierarchy,
+  dead-code and facade checks, and fails on every former hint.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`
+  and `uv run --locked smelt skill install --force`. Record exceptions as reasoned `ignore`
+  entries in `smelt.yml`; inline `# smelt: ignore` does not hide comment findings.
+- Event stream and SSE tests drive the code through a scripted transport instead of private
+  attributes. The CI workflow is now `.github/workflows/ci.yml`.
 - Upgrade to Smelt 0.25.0 and move the shared policy, local config and inline exceptions to v3.
   **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`
   and `uv run --locked smelt skill install --force`. Migrate any local v2 policy with

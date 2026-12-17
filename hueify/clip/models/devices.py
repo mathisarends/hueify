@@ -1,5 +1,3 @@
-"""Devices, bridges and the services every device offers."""
-
 from typing import Literal
 
 from pydantic import Field

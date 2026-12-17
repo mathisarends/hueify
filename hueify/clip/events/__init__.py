@@ -1,5 +1,3 @@
-"""The bridge's event stream, kept alive across connection losses."""
-
 from hueify.clip.events.backoff import ReconnectPolicy
 from hueify.clip.events.bus import DEFAULT_EVENT_QUEUE_SIZE, EventResourceType
 from hueify.clip.events.connection import ConnectionStatus

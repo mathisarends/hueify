@@ -2,7 +2,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/hueify?style=for-the-badge&logo=pypi&logoColor=white&color=3776AB)](https://pypi.org/project/hueify/)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![CI status](https://img.shields.io/github/actions/workflow/status/mathisarends/hueify/ci.yaml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/mathisarends/hueify/actions/workflows/ci.yaml)
+[![CI status](https://img.shields.io/github/actions/workflow/status/mathisarends/hueify/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/mathisarends/hueify/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge)](https://github.com/mathisarends/hueify/blob/main/LICENSE)
 
 Control Philips Hue lights, rooms and scenes from async Python. Use `Hue` to

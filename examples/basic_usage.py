@@ -1,5 +1,3 @@
-"""Discover a light, change it and read the bridge state."""
-
 import asyncio
 
 from hueify import Color, Hue

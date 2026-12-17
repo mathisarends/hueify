@@ -1,5 +1,3 @@
-"""Scenes and smart scenes, of the whole bridge or of one group."""
-
 from __future__ import annotations
 
 import builtins
@@ -12,8 +10,6 @@ from hueify.handles import ModelCollection, ModelHandle, Selection, results, wri
 
 
 class Scene(ModelHandle[m.Scene, m.SceneEvent]):
-    """Stored light settings of one room or zone."""
-
     kind = m.ResourceType.SCENE
     event_model = m.SceneEvent
 
@@ -24,7 +20,6 @@ class Scene(ModelHandle[m.Scene, m.SceneEvent]):
         fade: Duration | None = None,
         dynamic: bool = False,
     ) -> None:
-        """Show the scene. Pass dynamic to let its colors move."""
         action = m.SceneAction.DYNAMIC_PALETTE if dynamic else m.SceneAction.ACTIVE
         recall = m.SceneRecall(
             action=action,
@@ -41,8 +36,6 @@ class Scene(ModelHandle[m.Scene, m.SceneEvent]):
 
 
 class SmartScene(ModelHandle[m.SmartScene, m.SmartSceneEvent]):
-    """A schedule that switches scenes over the day."""
-
     kind = m.ResourceType.SMART_SCENE
     event_model = m.SmartSceneEvent
 
@@ -61,8 +54,6 @@ class SmartScene(ModelHandle[m.SmartScene, m.SmartSceneEvent]):
 
 
 class Scenes(ModelCollection[Scene, m.Scene, m.SceneEvent]):
-    """All scenes of the bridge. Their names repeat between groups."""
-
     def __init__(self, clip: ClipClient) -> None:
         super().__init__(clip, Scene, clip.scenes)
 
@@ -73,8 +64,6 @@ class SmartScenes(ModelCollection[SmartScene, m.SmartScene, m.SmartSceneEvent]):
 
 
 class GroupScenes(Selection[Scene, m.Scene]):
-    """The scenes of one room or zone."""
-
     def __init__(self, clip: ClipClient, group_id: UUID) -> None:
         super().__init__(clip, Scene)
         self._group_id = group_id

@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.25.0/smelt.schema.json
-version: 3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.26.0/smelt.schema.json
+version: 4
 extends: [pkg:house_policy/base.yml]
 
 project:
@@ -10,6 +10,7 @@ project:
 architecture:
   # Standalone scripts assemble clients, but library modules must never import them.
   composition_root: [examples, benchmarks]
+  default_third_party: deny
   import_graph:
     cycles: [modules]
     # Keep annotation dependencies subject to layer and API checks. Only
@@ -17,9 +18,9 @@ architecture:
     type_checking: include
     type_checking_cycles: ignore
   optional_imports:
-    entertainment:
-      entries: [hueify, hueify.onboarding]
-      imports: [cryptography]
+    default_entries: [hueify, hueify.onboarding]
+    extras:
+      entertainment: {imports: [cryptography]}
   importers:
     cryptography:
       only: [hueify.entertainment.crypto]
@@ -29,73 +30,77 @@ architecture:
   layers:
     models:
       modules: [hueify.clip.models, hueify.errors]
-      third_party: {default: deny, allow: [pydantic]}
+      may_depend_on: []
+      third_party: {allow: [pydantic]}
     credentials:
       modules: [hueify.credentials]
       may_depend_on: [models]
-      third_party: {default: deny, allow: [pydantic, pydantic_settings]}
+      third_party: {allow: [pydantic, pydantic_settings]}
     clip:
       modules: [hueify.clip]
       may_depend_on: [models, credentials]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
+      third_party: {allow: [httpx2, pydantic]}
     onboarding:
       modules: [hueify.onboarding]
       may_depend_on: [models, credentials]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
+      third_party: {allow: [httpx2, pydantic]}
     values:
       modules: [hueify.color, hueify.duration]
       may_depend_on: [clip]
-      third_party: {default: deny}
     handles:
       modules: [hueify.handles]
       may_depend_on: [clip, models]
-      third_party: {default: deny, allow: [httpx2, pydantic]}
+      third_party: {allow: [httpx2, pydantic]}
     lights:
       modules: [hueify.lights]
       may_depend_on: [handles, clip, models, values]
-      third_party: {default: deny}
     scenes:
       modules: [hueify.scenes]
       may_depend_on: [handles, clip, models, values]
-      third_party: {default: deny}
     groups:
       modules: [hueify.groups]
       may_depend_on: [lights, scenes, handles, clip, models, values]
-      third_party: {default: deny}
     devices:
       modules: [hueify.devices, hueify.sensors]
       may_depend_on: [handles, clip, models]
-      third_party: {default: deny}
     entertainment:
       modules: [hueify.entertainment]
       may_depend_on: [handles, clip, models, values]
-      third_party: {default: deny, allow: [cryptography]}
+      third_party: {allow: [cryptography]}
     client:
       modules: [hueify.client]
       may_depend_on: [lights, groups, scenes, devices, entertainment, clip, credentials]
-      third_party: {default: deny, allow: [httpx2]}
+      third_party: {allow: [httpx2]}
   packages:
-    bridge:
-      match: hueify.clip
+    - match: hueify.clip
       public: ['.', models, events]
       test_access: mirrored
+      min_imports_to_bundle: 3
+      min_importers_to_export: 2
       symbols:
         '.':
           # Color conversion uses bridge coordinates without needing a bridge client.
           hueify.color: [ColorXY]
-    bridge-parts:
-      match: hueify.clip.*
+    - match: [hueify.clip.*, hueify.entertainment, hueify.handles, hueify.lights, hueify.onboarding]
       public: ['.']
       test_access: mirrored
-    entertainment: {match: hueify.entertainment, public: ['.'], test_access: mirrored}
-    handles: {match: hueify.handles, public: ['.'], test_access: mirrored}
-    lights: {match: hueify.lights, public: ['.'], test_access: mirrored}
-    onboarding: {match: hueify.onboarding, public: ['.'], test_access: mirrored}
+      min_imports_to_bundle: 2
+      min_importers_to_export: 2
+
 tests:
   layout: mirror
   mirror_suffixes: true
 
 style:
+  imports: absolute
+  future_annotations: when-needed
+  private_modules: forbid
+  forbidden_names: [utils, util, helpers, common, misc, shared, tools, stuff]
+  type_dispatch: {style: match, min_branches: 2}
+  errors:
+    base: hueify.errors.HueifyError
+    allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
+  file_naming: {yaml_extension: yml}
   navigation:
     # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
     namespace_types: [hueify.clip.ClipClient]
@@ -106,11 +111,46 @@ style:
 rules:
   frameworks/prefer-pydantic-model: warning
   api/foreign-reexport: warning
-  complexity/excess-constructor-parameters: on
-  tests/duplicate-test-double: on
-  tests/inline-cleanup: {repeated_cleanup: {}}
+  api/excess-package-import-paths: error
+  api/missing-facade-export: error
+  complexity/duplicate-parameter-group: error
+  complexity/excess-constructor-decisions: {severity: error, max: 2}
+  complexity/excess-constructor-parameters: error
+  complexity/excess-module-imports: {severity: error, max: 10}
+  typing/literal-duplicates-enum: error
+  typing/redundant-future-annotations: error
+  tests/duplicate-test-double: error
+  tests/fixture-shadowing: error
+  tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
+  tests/missing-mock-spec: error
+  tests/parameter-dependent-branch: error
+  meta/uncovered-package-facade: error
+  layout/callee-before-caller: error
+  idioms/prefer-callable-instance: error
+  idioms/prefer-match-type-dispatch: error
+  frameworks/forbidden-settings-default: error
+  meta/unused-allowance: error
+  docs/excess-instruction-words: {severity: error, max: 200}
 
 ignore:
   - rule: complexity/excess-attribute-depth
     paths: [hueify/groups.py, hueify/lights/**, hueify/scenes.py, hueify/sensors.py]
     reason: The inherited _clip is the ClipClient namespace, which Smelt cannot infer.
+  - rule: layout/file-name-convention
+    paths: [.pre-commit-config.yaml]
+    reason: pre-commit reads its configuration only under this name.
+  - rule: frameworks/forbidden-settings-default
+    paths: [hueify/credentials.py]
+    reason: Only entertainment streaming needs a client key, so it stays optional.
+  - rule: idioms/prefer-callable-instance
+    paths: [hueify/handles/observable.py]
+    reason: Handles and collections inherit watch() as part of their public API.
+  - rule: idioms/prefer-callable-instance
+    paths: [hueify/clip/events/sse.py]
+    reason: One stream object resumes from its last event ID across reconnects.
+  - rule: api/forbidden-module-import
+    paths: [tests/entertainment/bridge.py]
+    reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.
+  - rule: api/excess-package-import-paths
+    paths: [tests/entertainment/bridge.py]
+    reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.

@@ -1,5 +1,3 @@
-"""Entertainment areas and the services they stream to."""
-
 from enum import StrEnum
 from typing import Literal
 
@@ -33,8 +31,6 @@ class StreamingStatus(StrEnum):
 
 
 class EntertainmentPosition(HueModel):
-    """Where a channel sits in the room, as a -1 to 1 cube around the viewer."""
-
     x: float = Field(ge=-1, le=1)
     y: float = Field(ge=-1, le=1)
     z: float = Field(ge=-1, le=1)
@@ -46,8 +42,6 @@ class EntertainmentChannelMember(HueModel):
 
 
 class EntertainmentChannel(HueModel):
-    """One addressable slot of a streaming frame, and the segments it drives."""
-
     channel_id: int = Field(ge=0, le=255)
     position: EntertainmentPosition
     members: list[EntertainmentChannelMember] = Field(default_factory=list)
@@ -70,15 +64,11 @@ class StreamProxyMode(StrEnum):
 
 
 class StreamProxy(HueModel):
-    """The light the bridge routes the stream through."""
-
     mode: StreamProxyMode | str | None = None
     node: ResourceReference | None = None
 
 
 class EntertainmentConfiguration(NamedResource):
-    """An entertainment area: the channels a streaming session can address."""
-
     type: Literal[ResourceType.ENTERTAINMENT_CONFIGURATION] = (
         ResourceType.ENTERTAINMENT_CONFIGURATION
     )
@@ -128,8 +118,6 @@ class Entertainment(OwnedResource):
 
 
 class EntertainmentConfigurationEvent(HueEvent):
-    """Partial area state, including streaming status and ownership changes."""
-
     type: Literal[ResourceType.ENTERTAINMENT_CONFIGURATION] = (
         ResourceType.ENTERTAINMENT_CONFIGURATION
     )

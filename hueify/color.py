@@ -1,11 +1,8 @@
-"""One color type, and the arithmetic between RGB, kelvin and CIE xy."""
-
 from dataclasses import dataclass
 from typing import Self
 
 from hueify.clip import ColorXY
 
-# Colors and frames accept plain RGB triples from callers.
 type RGBChannels[T] = tuple[
     T, T, T
 ]  # smelt: ignore[modeling/anonymous-tuple-record] -- Public tuple input.
@@ -32,19 +29,12 @@ NAMED_COLORS: dict[str, RGB] = {
     "cool_white": (212, 235, 255),
 }
 
-# The bridge accepts white temperatures between 6500 and 2000 kelvin.
-_MIREK_MINIMUM = 153
-_MIREK_MAXIMUM = 500
+_BRIDGE_MIREK_MINIMUM = 153
+_BRIDGE_MIREK_MAXIMUM = 500
 
 
 @dataclass(frozen=True, slots=True)
 class Color:
-    """What a light shows: a CIE coordinate, and the temperature if it is white.
-
-    Build one with a ``from_`` constructor. A color carries no brightness, so
-    dark RGB values keep their hue and lose their darkness.
-    """
-
     xy: ColorXY
     kelvin: int | None = None
 
@@ -54,17 +44,14 @@ class Color:
 
     @classmethod
     def from_rgb(cls, red: int, green: int, blue: int) -> Self:
-        """Read channels from 0 to 255, not fractions."""
         return cls(_rgb_to_xy((red, green, blue)))
 
     @classmethod
     def from_hex(cls, value: str) -> Self:
-        """Read ``#rgb`` or ``#rrggbb``, with or without the hash."""
         return cls(_rgb_to_xy(_parse_hex(value)))
 
     @classmethod
     def from_name(cls, name: str) -> Self:
-        """Look up one of ``NAMED_COLORS``, such as ``"warm white"``."""
         rgb = _find_name(name)
         if rgb is None:
             raise ValueError(f"Unknown color name {name!r}")
@@ -76,27 +63,23 @@ class Color:
 
     @classmethod
     def from_kelvin(cls, kelvin: int) -> Self:
-        """White light, from warm (2000) to cool (6500)."""
         _validate_temperature(kelvin, "kelvin")
-        return cls(_kelvin_to_xy(kelvin), kelvin)
+        return cls(_planckian_locus_xy(kelvin), kelvin)
 
     @classmethod
     def from_mirek(cls, mirek: int) -> Self:
-        """White light in the unit of the bridge, one million divided by kelvin."""
         _validate_temperature(mirek, "mirek")
         return cls.from_kelvin(round(1_000_000 / mirek))
 
     @property
     def mirek(self) -> int | None:
-        """The temperature in the range the bridge accepts, if this is white."""
         if self.kelvin is None:
             return None
         mirek = round(1_000_000 / self.kelvin)
-        return max(_MIREK_MINIMUM, min(mirek, _MIREK_MAXIMUM))
+        return max(_BRIDGE_MIREK_MINIMUM, min(mirek, _BRIDGE_MIREK_MAXIMUM))
 
     @property
     def rgb(self) -> RGB:
-        """The screen color at full brightness."""
         return _xy_to_rgb(self.xy)
 
     @property
@@ -106,22 +89,25 @@ class Color:
 
 
 def to_color(color: ColorLike) -> Color:
-    if isinstance(color, Color):
-        return color
-    if isinstance(color, ColorXY):
-        return Color(color)
-    return Color(_rgb_to_xy(to_rgb(color)))
+    match color:
+        case Color():
+            return color
+        case ColorXY():
+            return Color(color)
+        case _:
+            return Color(_rgb_to_xy(to_rgb(color)))
 
 
 def to_rgb(color: ColorLike) -> RGB:
-    """Resolve a color to RGB. Values given as RGB stay exact."""
-    if isinstance(color, str):
-        return _parse_text(color)
-    if isinstance(color, Color):
-        return color.rgb
-    if isinstance(color, ColorXY):
-        return _xy_to_rgb(color)
-    return _validated_rgb(color)
+    match color:
+        case str():
+            return _parse_text(color)
+        case Color():
+            return color.rgb
+        case ColorXY():
+            return _xy_to_rgb(color)
+        case _:
+            return _validated_rgb(color)
 
 
 def _rgb_to_xy(rgb: RGB) -> ColorXY:
@@ -161,8 +147,7 @@ def _validate_temperature(value: int, unit: str) -> None:
         raise ValueError(f"A temperature needs positive {unit}, got {value!r}")
 
 
-def _kelvin_to_xy(kelvin: int) -> ColorXY:
-    """Approximate the Planckian locus with the cubic splines of Kim et al."""
+def _planckian_locus_xy(kelvin: int) -> ColorXY:
     t = 1000 / max(1667, min(kelvin, 25_000))
     if t >= 0.25:
         x = -0.2661239 * t**3 - 0.2343589 * t**2 + 0.8776956 * t + 0.179910
