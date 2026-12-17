@@ -3,8 +3,7 @@ import pytest
 from hueify import EntertainmentError
 from hueify.entertainment.dtls import ContentType, HandshakeType
 from hueify.entertainment.records import parse_handshake_messages, parse_records
-
-from .bridge import handshake_message, record
+from tests.entertainment.bridge import handshake_message, record
 
 
 class TestParseRecords:
@@ -57,7 +56,8 @@ class TestParseHandshakeMessages:
         fragmented = bytearray(
             handshake_message(HandshakeType.SERVER_HELLO, 1, b"body")
         )
-        fragmented[11] = 2  # fragment_length shorter than the message
+        fragment_length_low_byte = 11
+        fragmented[fragment_length_low_byte] = 2
 
         with pytest.raises(EntertainmentError, match="fragmented"):
             parse_handshake_messages(bytes(fragmented))

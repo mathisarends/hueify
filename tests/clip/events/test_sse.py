@@ -22,6 +22,7 @@ from hueify.clip.models import (
     SmartSceneEvent,
 )
 from hueify.credentials import HueBridgeCredentials
+from tests.clip.events.streams import SSE_GREETING
 
 URL = "https://192.168.1.1/eventstream/clip/v2"
 
@@ -74,12 +75,10 @@ def patched_bridge(
     connect_error: Exception | None = None,
     stream_error: Exception | None = None,
 ) -> Iterator[list[httpx2.Request]]:
-    """Replace the bridge with a canned response and capture outgoing requests."""
     sent: list[httpx2.Request] = []
 
     async def body() -> AsyncIterator[bytes]:
-        # A comment line carries no event; servers use them as a greeting.
-        yield b": hi\n\n"
+        yield SSE_GREETING
         for sse in events:
             yield _wire_format(sse)
         if stream_error is not None:
@@ -102,7 +101,12 @@ def patched_bridge(
         yield sent
 
 
-class TestHandleSse:
+async def deliver(stream: ServerSentEventStream, sse: httpx2.ServerSentEvent) -> None:
+    with patched_bridge([sse]):
+        await stream.run_once()
+
+
+class TestParsingEvents:
     @pytest.mark.parametrize("operation", ["add", "update", "delete", "future_action"])
     @pytest.mark.parametrize(
         "kind, event_model",
@@ -113,12 +117,14 @@ class TestHandleSse:
             ("smart_scene", SmartSceneEvent),
         ],
     )
-    def test_resource_events_retain_container_operation_and_time(
+    @pytest.mark.asyncio
+    async def test_resource_events_retain_container_operation_and_time(
         self, operation: str, kind: str, event_model: type[HueEvent]
     ) -> None:
         stream, bus, _ = make_stream()
         raw = make_raw_event(kind)
-        stream._handle_sse(
+        await deliver(
+            stream,
             make_sse(
                 [
                     {
@@ -128,7 +134,7 @@ class TestHandleSse:
                     },
                     {"type": "update", "data": [make_raw_event("future_sensor")]},
                 ]
-            )
+            ),
         )
         changed, future = (call.args[0] for call in bus.offer.call_args_list)
         assert isinstance(changed, event_model)
@@ -139,7 +145,8 @@ class TestHandleSse:
         assert future.operation == "update"
         assert future.creationtime is None
 
-    def test_partial_behavior_instance_event_accepts_nested_dependee(
+    @pytest.mark.asyncio
+    async def test_partial_behavior_instance_event_accepts_nested_dependee(
         self,
     ) -> None:
         stream, bus, _ = make_stream()
@@ -152,7 +159,7 @@ class TestHandleSse:
             ],
         }
 
-        stream._handle_sse(make_sse([{"type": "update", "data": [event]}]))
+        await deliver(stream, make_sse([{"type": "update", "data": [event]}]))
 
         bus.offer.assert_called_once()
         change = bus.offer.call_args.args[0]
@@ -163,14 +170,16 @@ class TestHandleSse:
         assert dependee.level == "critical"
         assert change.enabled is None
 
-    def test_future_types_and_invalid_events_do_not_hide_valid_siblings(
+    @pytest.mark.asyncio
+    async def test_future_types_and_invalid_events_do_not_hide_valid_siblings(
         self,
     ) -> None:
         stream, bus, _ = make_stream()
         first = make_raw_event()
         future = {**make_raw_event("future_sensor", number=2), "new_field": 42}
         last = make_raw_event(number=3)
-        stream._handle_sse(
+        await deliver(
+            stream,
             make_sse(
                 [
                     {"data": [first, future, {"type": "light"}, last]},
@@ -179,7 +188,7 @@ class TestHandleSse:
                     42,
                     {"data": [make_raw_event(number=4)]},
                 ]
-            )
+            ),
         )
         events = [call.args[0] for call in bus.offer.call_args_list]
         assert [event.id.int for event in events] == [1, 2, 3, 4]
@@ -189,24 +198,26 @@ class TestHandleSse:
         assert events[1].model_extra == {"owner": future["owner"], "new_field": 42}
         assert str(events[2].id) == last["id"]
 
-    def test_known_events_keep_firmware_extensions(self) -> None:
+    @pytest.mark.asyncio
+    async def test_known_events_keep_firmware_extensions(self) -> None:
         stream, bus, _ = make_stream()
         event = make_raw_event()
         event["metadata"] = {"name": "Desk", "future_metadata": {"kept": True}}
         event["future_field"] = {"nested": [1, 2, 3]}
 
-        stream._handle_sse(make_sse([{"data": [event]}]))
+        await deliver(stream, make_sse([{"data": [event]}]))
 
         change = bus.offer.call_args.args[0]
         assert isinstance(change, LightEvent)
         assert change.metadata.model_dump(exclude_none=True) == event["metadata"]
         assert change.model_extra == {"future_field": event["future_field"]}
 
-    def test_does_not_raise_on_invalid_json(self) -> None:
+    @pytest.mark.asyncio
+    async def test_does_not_raise_on_invalid_json(self) -> None:
         stream, bus, _ = make_stream()
         sse = httpx2.ServerSentEvent(data="not valid json {")
 
-        stream._handle_sse(sse)
+        await deliver(stream, sse)
 
         assert not bus.offer.called
 

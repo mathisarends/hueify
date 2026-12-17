@@ -100,8 +100,7 @@ class TestHueClientKeyValidation:
 
         assert self._make(key).hue_client_key == key
 
-    def test_surrounding_whitespace_is_stripped(self):
-        """A key copied out of the setup output brings a newline along."""
+    def test_a_newline_copied_along_from_the_setup_output_is_stripped(self):
         assert self._make(f" {VALID_CLIENT_KEY}\n").hue_client_key == VALID_CLIENT_KEY
 
     def test_a_truncated_key_is_refused(self):
@@ -216,7 +215,6 @@ class TestCredentialSources:
         assert credentials.hue_app_key == VALID_APP_KEY
 
     def test_the_stored_client_key_survives_an_explicit_bridge_ip(self, monkeypatch):
-        """Overriding one value must not silently drop streaming credentials."""
         monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
         monkeypatch.setenv("HUE_APP_KEY", VALID_APP_KEY)
         monkeypatch.setenv("HUE_CLIENT_KEY", VALID_CLIENT_KEY)

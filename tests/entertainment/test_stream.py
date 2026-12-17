@@ -27,11 +27,10 @@ from hueify import (
 from hueify.clip import ClipClient
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment import MAX_RATE
-from hueify.entertainment import stream as stream_module
+from hueify.entertainment import dtls as dtls_module
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
-
-from .bridge import APP_KEY, CLIENT_KEY, FakeBridge
+from tests.entertainment.bridge import APP_KEY, CLIENT_KEY, FakeBridge
 
 AREA_ID = UUID("a1b2c3d4-1111-2222-3333-444455556666")
 BRIDGE_IP = "192.168.1.10"
@@ -57,8 +56,6 @@ AREA = {
 
 @dataclass(slots=True)
 class FakeArea:
-    """The REST side of one area. It counts reads and records start and stop."""
-
     status: str | None = "inactive"
     reads: int = 0
     actions: list[str] = field(default_factory=list)
@@ -96,8 +93,6 @@ class FakeArea:
 
 
 class FakeConnection:
-    """Records the datagrams the sender loop hands to the socket."""
-
     def __init__(self, fail_on_send: Exception | None = None) -> None:
         self.sent: list[bytes] = []
         self._frame_sent = asyncio.Event()
@@ -121,8 +116,6 @@ class FakeConnection:
 
 
 class FakeDtls:
-    """A stand-in for the DTLS client, handing out one prepared connection."""
-
     def __init__(self, connection: FakeConnection) -> None:
         self.connection = connection
 
@@ -133,7 +126,7 @@ class FakeDtls:
         return self.connection
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Self:
-        monkeypatch.setattr(stream_module, "_dtls_connection", lambda: self)
+        monkeypatch.setattr(dtls_module, "DtlsPskConnection", self)
         return self
 
 
@@ -279,10 +272,7 @@ class TestOpening:
             async def connect(self, *args: object, **kwargs: object) -> object:
                 raise EntertainmentError("no answer")
 
-        def refusing_connection() -> Refusing:
-            return Refusing()
-
-        monkeypatch.setattr(stream_module, "_dtls_connection", refusing_connection)
+        monkeypatch.setattr(dtls_module, "DtlsPskConnection", Refusing())
         area.rejections["stop"] = [*rejections]
 
         stream = make_stream(clip)
@@ -374,7 +364,6 @@ class TestUnansweredStart:
             await stream.close()
         assert area.actions == ["start"]
 
-        # The bridge has ended the silent session in the meantime.
         area.status = "inactive"
         await stream.close()
         assert area.actions == ["start"]
@@ -499,7 +488,6 @@ class TestSending:
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        """Nothing is sent before the caller has had a chance to paint."""
         async with make_stream(clip) as stream:
             stream.set_all("red")
             await connection.next_frame()

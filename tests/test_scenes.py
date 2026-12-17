@@ -16,8 +16,7 @@ def focus(office) -> dict:
 
 
 @pytest.fixture
-def focus_elsewhere(focus) -> dict:
-    """A scene with the same name in a zone."""
+def focus_in_a_zone(focus) -> dict:
     return {
         **focus,
         "id": str(UUID(int=6)),
@@ -27,10 +26,10 @@ def focus_elsewhere(focus) -> dict:
 
 @pytest.mark.asyncio
 async def test_a_room_activates_its_own_scene_by_name(
-    hue: Hue, wire, office, focus, focus_elsewhere
+    hue: Hue, wire, office, focus, focus_in_a_zone
 ) -> None:
     room = hue.rooms.by_id(office["id"])
-    wire.send(focus_elsewhere, focus)
+    wire.send(focus_in_a_zone, focus)
     wire.send()
 
     await room.activate_scene("focus", fade=2, brightness=50, dynamic=True)
@@ -49,9 +48,9 @@ async def test_a_room_activates_its_own_scene_by_name(
 
 @pytest.mark.asyncio
 async def test_a_missing_scene_writes_nothing(
-    hue: Hue, wire, office, focus_elsewhere
+    hue: Hue, wire, office, focus_in_a_zone
 ) -> None:
-    wire.send(focus_elsewhere)
+    wire.send(focus_in_a_zone)
     with pytest.raises(ResourceNotFoundError, match="No scene named 'Focus'"):
         await hue.rooms.by_id(office["id"]).activate_scene("Focus")
     assert wire.methods == ["GET"]
@@ -59,13 +58,13 @@ async def test_a_missing_scene_writes_nothing(
 
 @pytest.mark.asyncio
 async def test_scene_names_repeat_across_the_bridge(
-    hue: Hue, wire, office, focus, focus_elsewhere
+    hue: Hue, wire, office, focus, focus_in_a_zone
 ) -> None:
-    wire.send(focus, focus_elsewhere)
+    wire.send(focus, focus_in_a_zone)
     with pytest.raises(AmbiguousResourceError):
         await hue.scenes.by_name("Focus")
 
-    wire.send(focus, focus_elsewhere)
+    wire.send(focus, focus_in_a_zone)
     (scene,) = await hue.rooms.by_id(office["id"]).scenes.read_all()
     assert str(scene.id) == focus["id"]
 

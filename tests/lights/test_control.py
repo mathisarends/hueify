@@ -1,5 +1,3 @@
-"""Commands that a light and a whole group share, with their exact payloads."""
-
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from uuid import UUID

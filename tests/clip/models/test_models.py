@@ -243,9 +243,7 @@ def test_event_message_parses_each_resource_type_into_its_own_model(
     assert type(message.data[0]) is expected_model
 
 
-def test_event_message_keeps_unmodelled_resource_types_generic() -> None:
-    # The bridge reports far more resource types than hueify models, and new
-    # ones arrive with firmware updates - they must not break the payload.
+def test_resource_types_from_newer_firmware_do_not_break_the_event_message() -> None:
     message = HueEventMessage.model_validate(
         _make_message(
             {"id": str(UUID(int=1)), "type": "light"},

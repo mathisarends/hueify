@@ -148,3 +148,9 @@ ignore:
   - rule: idioms/prefer-callable-instance
     paths: [hueify/clip/events/sse.py]
     reason: One stream object resumes from its last event ID across reconnects.
+  - rule: api/forbidden-module-import
+    paths: [tests/entertainment/bridge.py]
+    reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.
+  - rule: api/excess-package-import-paths
+    paths: [tests/entertainment/bridge.py]
+    reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.

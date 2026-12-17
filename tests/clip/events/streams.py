@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -12,7 +12,6 @@ from hueify.clip import EventStream
 
 @asynccontextmanager
 async def managed_stream(stream: EventStream) -> AsyncIterator[None]:
-    """Let the test choose when to start and always bound shutdown."""
     try:
         yield
     finally:
@@ -22,8 +21,6 @@ async def managed_stream(stream: EventStream) -> AsyncIterator[None]:
 
 @dataclass(slots=True)
 class EventSource:
-    """The event stream of a bridge whose REST side stays silent."""
-
     chunks: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
     requests: list[httpx2.Request] = field(default_factory=list)
     status: int = 200
@@ -48,3 +45,71 @@ class EventSource:
     async def body(self) -> AsyncIterator[bytes]:
         while chunk := await self.chunks.get():
             yield chunk
+
+
+type Answer = Callable[[httpx2.Request], Awaitable[httpx2.Response]]
+
+EVENT_STREAM_HEADERS = {"Content-Type": "text/event-stream"}
+SSE_GREETING = b": hi\n\n"
+
+
+async def never_returns() -> None:
+    await asyncio.Event().wait()
+
+
+def refuse(error: Exception) -> Answer:
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        raise error
+
+    return answer
+
+
+async def never_answer(request: httpx2.Request) -> httpx2.Response:
+    await never_returns()
+    raise AssertionError("unreachable")
+
+
+async def reject_key(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(401)
+
+
+def stay_open(
+    *, answered: asyncio.Event | None = None, after: asyncio.Event | None = None
+) -> Answer:
+    async def body() -> AsyncIterator[bytes]:
+        yield SSE_GREETING
+        await never_returns()
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        if after is not None:
+            await after.wait()
+        if answered is not None:
+            answered.set()
+        return httpx2.Response(200, headers=EVENT_STREAM_HEADERS, content=body())
+
+    return answer
+
+
+def open_then_fail(error: Exception) -> Answer:
+    async def body() -> AsyncIterator[bytes]:
+        yield SSE_GREETING
+        raise error
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers=EVENT_STREAM_HEADERS, content=body())
+
+    return answer
+
+
+@dataclass(slots=True)
+class ScriptedBridge:
+    answers: Sequence[Answer]
+    connections: int = 0
+
+    def transport(self) -> httpx2.MockTransport:
+        return httpx2.MockTransport(self._respond)
+
+    async def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        answer = self.answers[min(self.connections, len(self.answers) - 1)]
+        self.connections += 1
+        return await answer(request)

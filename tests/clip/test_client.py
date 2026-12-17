@@ -53,12 +53,9 @@ async def test_closing_ends_the_event_stream_and_the_connection() -> None:
     policy = ReconnectPolicy(initial_backoff=60, max_backoff=60)
     clip = ClipClient(CREDENTIALS, reconnect=policy, transport=transport)
 
-    with patch.object(
-        clip.events._stream, "run_once", side_effect=httpx2.ConnectError("offline")
-    ):
-        await clip.events.start()
-        assert clip.events.running
-        await clip.close()
+    await clip.events.start()
+    assert clip.events.running
+    await clip.close()
 
     assert not clip.events.running
     assert transport.closed
@@ -70,7 +67,6 @@ async def test_one_transport_serves_rest_and_every_event_connection() -> None:
     policy = ReconnectPolicy(initial_backoff=0.001, max_backoff=0.001, max_retries=2)
 
     async with ClipClient(CREDENTIALS, reconnect=policy, transport=transport) as clip:
-        # The recorded reply is no event stream, so each attempt fails.
         with pytest.raises(httpx2.SSEError):
             await clip.events.start(timeout_seconds=1)
         assert not clip.events.running

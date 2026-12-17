@@ -1,5 +1,3 @@
-"""Every endpoint against an independently pinned inventory of the CLIP v2 API."""
-
 from uuid import UUID
 
 import httpx2
@@ -18,8 +16,7 @@ from tests.clip.contract import (
     resource_payload,
 )
 
-# Independent of the catalog, so that a wrong registration fails here.
-UPDATE_MODELS = {
+EXPECTED_UPDATE_MODELS = {
     "light": m.LightUpdate,
     "grouped_light": m.LightUpdate,
     "room": m.GroupUpdate,
@@ -94,7 +91,7 @@ async def test_reads_return_typed_envelopes_with_unknown_fields(
 async def test_updates_address_one_resource_and_keep_bridge_errors(
     endpoints, wire, kind: str
 ) -> None:
-    update = UPDATE_MODELS.get(kind, m.ResourceUpdate)()
+    update = EXPECTED_UPDATE_MODELS.get(kind, m.ResourceUpdate)()
     wire.send(error="feature unavailable on this device")
 
     result = await endpoints[kind].update(RESOURCE_ID, update)
@@ -241,7 +238,7 @@ async def test_an_update_needs_the_request_model_of_its_endpoint(
 @pytest.mark.parametrize("kind", kinds_with("POST"))
 async def test_an_update_cannot_create_a_resource(endpoints, wire, kind: str) -> None:
     with pytest.raises(TypeError, match="create expects"):
-        await endpoints[kind].create(UPDATE_MODELS[kind]())
+        await endpoints[kind].create(EXPECTED_UPDATE_MODELS[kind]())
     assert wire.requests == []
 
 
