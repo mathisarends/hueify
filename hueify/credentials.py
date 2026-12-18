@@ -93,7 +93,7 @@ def load_credentials(
         if value is not None
     }
     try:
-        return HueBridgeCredentials(**overrides)  # ty: ignore[invalid-argument-type]
+        return HueBridgeCredentials.model_validate(overrides)
     except ValidationError as error:
         if any(issue["type"] == "missing" for issue in error.errors()):
             raise MissingCredentialsError(_MISSING_CREDENTIALS_MESSAGE) from error

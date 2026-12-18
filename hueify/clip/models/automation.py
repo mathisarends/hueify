@@ -1,7 +1,15 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, AliasPath, ConfigDict, Field
+from pydantic import (
+    AliasChoices,
+    AliasPath,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    field_validator,
+)
 
 from hueify.clip.models.base import (
     EnabledRequest,
@@ -14,13 +22,15 @@ from hueify.clip.models.base import (
     ResourceType,
 )
 
+_JSON_SERIALIZER = TypeAdapter(Any)
+
 
 class BehaviorScript(HueResource, NamedServiceMixin):
     type: Literal[ResourceType.BEHAVIOR_SCRIPT] = ResourceType.BEHAVIOR_SCRIPT
     description: str | None = None
-    configuration_schema: dict[str, Any] | None = None
-    trigger_schema: dict[str, Any] | None = None
-    state_schema: dict[str, Any] | None = None
+    configuration_schema: dict[str, JsonValue] | None = None
+    trigger_schema: dict[str, JsonValue] | None = None
+    state_schema: dict[str, JsonValue] | None = None
     version: str | None = None
     metadata: MetadataUpdate | None = None
 
@@ -40,8 +50,8 @@ class BehaviorInstance(HueResource, NamedServiceMixin):
     type: Literal[ResourceType.BEHAVIOR_INSTANCE] = ResourceType.BEHAVIOR_INSTANCE
     script_id: UUID | None = None
     enabled: bool | None = None
-    state: dict[str, Any] | None = None
-    configuration: dict[str, Any] | None = None
+    state: dict[str, JsonValue] | None = None
+    configuration: dict[str, JsonValue] | None = None
     dependees: list[BehaviorDependee] = Field(default_factory=list)
     status: str | None = None
     last_error: str | None = None
@@ -49,8 +59,13 @@ class BehaviorInstance(HueResource, NamedServiceMixin):
 
 
 class BehaviorInstanceUpdate(EnabledRequest):
-    configuration: dict[str, Any] | None = None
+    configuration: dict[str, JsonValue] | None = None
     metadata: MetadataUpdate | None = None
+
+    @field_validator("configuration", mode="before")
+    @classmethod
+    def _write_ids_as_json(cls, configuration: object) -> object:
+        return _JSON_SERIALIZER.dump_python(configuration, mode="json")
 
 
 class GeofenceClient(HueResource):
@@ -72,9 +87,9 @@ class Geolocation(HueResource):
 class BehaviorScriptEvent(HueEvent, NamedServiceMixin):
     type: Literal[ResourceType.BEHAVIOR_SCRIPT] = ResourceType.BEHAVIOR_SCRIPT
     description: str | None = None
-    configuration_schema: dict[str, Any] | None = None
-    trigger_schema: dict[str, Any] | None = None
-    state_schema: dict[str, Any] | None = None
+    configuration_schema: dict[str, JsonValue] | None = None
+    trigger_schema: dict[str, JsonValue] | None = None
+    state_schema: dict[str, JsonValue] | None = None
     version: str | None = None
     metadata: MetadataUpdate | None = None
 
@@ -83,8 +98,8 @@ class BehaviorInstanceEvent(HueEvent, NamedServiceMixin):
     type: Literal[ResourceType.BEHAVIOR_INSTANCE] = ResourceType.BEHAVIOR_INSTANCE
     script_id: UUID | None = None
     enabled: bool | None = None
-    state: dict[str, Any] | None = None
-    configuration: dict[str, Any] | None = None
+    state: dict[str, JsonValue] | None = None
+    configuration: dict[str, JsonValue] | None = None
     dependees: list[BehaviorDependee] | None = None
     status: str | None = None
     last_error: str | None = None

@@ -28,6 +28,7 @@ from hueify.clip import ClipClient
 from hueify.credentials import HueBridgeCredentials
 from hueify.entertainment import MAX_RATE
 from hueify.entertainment import dtls as dtls_module
+from hueify.entertainment import stream as stream_module
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from tests.entertainment.bridge import APP_KEY, CLIENT_KEY, FakeBridge
@@ -128,6 +129,24 @@ class FakeDtls:
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Self:
         monkeypatch.setattr(dtls_module, "DtlsPskConnection", self)
         return self
+
+
+class VirtualTimeAsyncio:
+    def __init__(self) -> None:
+        self._now = 0.0
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    def get_running_loop(self) -> Self:
+        return self
+
+    def time(self) -> float:
+        return self._now
+
+    async def sleep(self, seconds: float) -> None:
+        self._now += seconds
+        await asyncio.sleep(0)
 
 
 @pytest.fixture
@@ -475,9 +494,9 @@ class TestSending:
     ) -> None:
         async with make_stream(clip) as stream:
             stream.set_all("red")
-            await asyncio.sleep(0.15)
+            for _ in range(2):
+                await connection.next_frame()
 
-        assert 2 <= len(connection.sent) <= 30
         assert {len(frame) for frame in connection.sent} == {frame_length(2)}
         assert stream.stats.frames_sent == len(connection.sent)
 
@@ -536,27 +555,31 @@ class TestSending:
 
 class TestSources:
     @pytest.mark.asyncio
-    async def test_a_source_paints_every_frame_on_a_rising_clock(
+    async def test_a_source_paints_every_frame_at_the_rate_of_the_stream(
         self,
         clip: ClipClient,
         connection: FakeConnection,
         dtls: FakeDtls,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setattr(stream_module, "asyncio", VirtualTimeAsyncio())
         ticks: list[Tick] = []
 
         def render(frame: object, tick: Tick) -> None:
             ticks.append(tick)
 
-        async with make_stream(clip) as stream:
+        async with make_stream(clip, rate=50) as stream:
             running = asyncio.create_task(stream.run(render))
-            await asyncio.sleep(0.1)
+            for _ in range(3):
+                await connection.next_frame()
             running.cancel()
 
+        assert len(ticks) == len(connection.sent) >= 3
         assert [tick.index for tick in ticks] == list(range(len(ticks)))
-        assert [tick.elapsed for tick in ticks] == sorted(
-            tick.elapsed for tick in ticks
+        assert [tick.elapsed for tick in ticks] == pytest.approx(
+            [0.02 * frame for frame in range(1, len(ticks) + 1)]
         )
-        assert all(tick.delta > 0 for tick in ticks[1:])
+        assert [tick.delta for tick in ticks] == pytest.approx([0.02] * len(ticks))
 
     @pytest.mark.asyncio
     async def test_an_object_with_a_render_method_is_a_source_too(
@@ -571,11 +594,10 @@ class TestSources:
 
         async with make_stream(clip) as stream:
             running = asyncio.create_task(stream.run(Pulse()))
-            await asyncio.sleep(0.05)
+            frame = await connection.next_frame()
             running.cancel()
 
-        assert connection.sent
-        assert connection.sent[-1][CHANNELS_AT:][1:3] == b"\x80\x00"
+        assert frame[CHANNELS_AT:][1:3] == b"\x80\x00"
 
     @pytest.mark.asyncio
     async def test_a_source_that_raises_stops_the_stream_and_says_why(

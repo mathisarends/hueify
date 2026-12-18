@@ -25,7 +25,7 @@ To run the staged checks before every commit, install the hook once with
 ## Smelt
 
 [Smelt](../smelt.yml) checks architecture, source conventions and test quality. It inherits the
-[house policy](https://github.com/mathisarends/smelt/tree/v0.26.0/policies) from the
+[house policy](https://github.com/mathisarends/smelt/tree/v0.27.0/policies) from the
 development dependencies; Hueify defines its layers, public imports and test layout itself.
 The import policy keeps `cryptography` behind the DTLS adapter and out of the
 startup imports of `hueify` and `hueify.onboarding`.
@@ -35,6 +35,10 @@ methods keep docstrings. Say the rest in names, types and tests, and document
 user-facing behavior in the [guides](guides). Tool directives such as `# ty: ignore[...]`
 stay. Record a deliberate exception to a rule as an `ignore` entry with a reason in
 `smelt.yml`. Every active Smelt rule fails the checks; none is advisory.
+
+Functions and models name their fields; JSON whose keys the bridge decides is
+`dict[str, JsonValue]`. Tests wait for an event or a frame, or replace the clock. They
+neither sleep for a fixed time nor assert how long something took.
 
 | Task | Command |
 | --- | --- |
@@ -46,7 +50,7 @@ To upgrade Smelt:
 
 1. Change the `smelt-cli` pin and the `house-policy` Git tag together in `pyproject.toml`.
 2. Run `uv lock` and `uv sync --locked --extra entertainment`. CI and the staged hook use the lockfile.
-3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.26.0/docs/upgrading.md)
+3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.27.0/docs/upgrading.md)
    for configuration, suppression and schema changes required by the target release,
    and raise the schema URL at the top of `smelt.yml`.
 4. Run `uv run --locked smelt skill install --force` and the full checks above.

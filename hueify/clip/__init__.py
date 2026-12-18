@@ -14,7 +14,7 @@ from hueify.clip.events import (
     RetryEvent,
     Watch,
 )
-from hueify.clip.http import RawClient
+from hueify.clip.http import RawClient, RawResponse
 from hueify.clip.inventory import Inventory
 from hueify.clip.models import (
     ButtonEvent,
@@ -52,6 +52,7 @@ __all__ = [
     "ManagedEndpoint",
     "MotionEvent",
     "RawClient",
+    "RawResponse",
     "ReconnectPolicy",
     "ResourceId",
     "RetryEvent",

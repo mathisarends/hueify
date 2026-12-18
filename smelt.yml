@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.26.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -109,7 +109,7 @@ style:
   reexports: all
 
 rules:
-  frameworks/prefer-pydantic-model: warning
+  pydantic/prefer-model: warning
   api/foreign-reexport: warning
   api/excess-package-import-paths: error
   api/missing-facade-export: error
@@ -117,18 +117,23 @@ rules:
   complexity/excess-constructor-decisions: {severity: error, max: 2}
   complexity/excess-constructor-parameters: error
   complexity/excess-module-imports: {severity: error, max: 10}
+  complexity/forbidden-generator-unpacking: error
   typing/literal-duplicates-enum: error
   typing/redundant-future-annotations: error
+  typing/untyped-dict-field: error
+  typing/untyped-dict-return: error
   tests/duplicate-test-double: error
+  tests/elapsed-time-assertion: error
   tests/fixture-shadowing: error
   tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
   tests/missing-mock-spec: error
   tests/parameter-dependent-branch: error
+  tests/real-time-wait: error
   meta/uncovered-package-facade: error
   layout/callee-before-caller: error
   idioms/prefer-callable-instance: error
   idioms/prefer-match-type-dispatch: error
-  frameworks/forbidden-settings-default: error
+  pydantic/forbidden-settings-default: error
   meta/unused-allowance: error
   docs/excess-instruction-words: {severity: error, max: 200}
 
@@ -139,9 +144,12 @@ ignore:
   - rule: layout/file-name-convention
     paths: [.pre-commit-config.yaml]
     reason: pre-commit reads its configuration only under this name.
-  - rule: frameworks/forbidden-settings-default
+  - rule: pydantic/forbidden-settings-default
     paths: [hueify/credentials.py]
     reason: Only entertainment streaming needs a client key, so it stays optional.
+  - rule: pydantic/prefer-model
+    paths: [hueify/clip/http.py]
+    reason: RawResponse names the keys of the plain JSON that hue.raw returns unvalidated.
   - rule: idioms/prefer-callable-instance
     paths: [hueify/handles/observable.py]
     reason: Handles and collections inherit watch() as part of their public API.
