@@ -118,7 +118,8 @@ await hue.raw.put(f"light/{light_id}", {"future_setting": None})
 ```
 
 `hue.raw` has `get`, `post`, `put` and `delete` for any path below `/clip/v2/resource`. It
-sends your dictionary unchanged and returns the JSON of the bridge, including its errors.
+sends your dictionary unchanged and returns the JSON of the bridge as a `RawResponse`, a
+dictionary with the lists `data` and `errors`.
 
 ## Examples without a handle
 

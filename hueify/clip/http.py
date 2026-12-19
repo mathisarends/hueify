@@ -1,10 +1,10 @@
 import re
 import ssl
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 import httpx2
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from hueify.clip.models import (
     BRIDGE_READ_CONTEXT,
@@ -18,7 +18,7 @@ _HUE_API_BASE_PATH = "/clip/v2/resource"
 _WRITE_RESPONSE = TypeAdapter(HueApiResponse[ResourceIdentifier])
 
 
-def _write_payload(data: BaseModel) -> dict[str, Any]:
+def _write_payload(data: BaseModel) -> dict[str, JsonValue]:
     if isinstance(data, HueRequest):
         data = _revalidated_with_nested_models(data)
     return data.model_dump(mode="json", exclude_none=True)
@@ -27,6 +27,11 @@ def _write_payload(data: BaseModel) -> dict[str, Any]:
 def _revalidated_with_nested_models(request: HueRequest) -> HueRequest:
     values = request.model_dump(mode="python", round_trip=True, warnings=False)
     return type(request).model_validate(values)
+
+
+class RawResponse(TypedDict):
+    data: list[dict[str, JsonValue]]
+    errors: list[dict[str, JsonValue]]
 
 
 class HttpClient:
@@ -104,7 +109,7 @@ class HttpClient:
 
     async def request_json(
         self, method: str, endpoint: str, data: Mapping[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RawResponse:
         if endpoint and not re.fullmatch(
             r"[a-z][a-z0-9_]*(?:/[a-zA-Z0-9_-]+)*", endpoint
         ):
@@ -130,14 +135,14 @@ class RawClient:
     def __init__(self, http: HttpClient) -> None:
         self._http = http
 
-    async def get(self, path: str = "") -> dict[str, Any]:
+    async def get(self, path: str = "") -> RawResponse:
         return await self._http.request_json("GET", path)
 
-    async def put(self, path: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    async def put(self, path: str, data: Mapping[str, Any]) -> RawResponse:
         return await self._http.request_json("PUT", path, data)
 
-    async def post(self, path: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    async def post(self, path: str, data: Mapping[str, Any]) -> RawResponse:
         return await self._http.request_json("POST", path, data)
 
-    async def delete(self, path: str) -> dict[str, Any]:
+    async def delete(self, path: str) -> RawResponse:
         return await self._http.request_json("DELETE", path)

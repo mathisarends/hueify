@@ -10,9 +10,18 @@ time, move the entries under a version and date and start a new Unreleased secti
 ### Added
 
 - `HandshakePhase` can be imported from `hueify.clip`, next to `RetryEvent`.
+- `RawResponse` in `hueify.clip` names the `data` and `errors` of every `hue.raw` answer.
 
 ### Changed
 
+- **Breaking for type checkers:** `hue.raw` returns `RawResponse`, and the JSON fields of
+  `BehaviorScript`, `BehaviorInstance`, their events and `BehaviorInstanceUpdate` are
+  `dict[str, JsonValue]` instead of `dict[str, Any]`. The values at runtime stay the same.
+  Where a type checker now objects to nested values, check their type first or validate
+  them, for example with `m.Light.model_validate(payload["data"][0])`.
+- `BehaviorInstanceUpdate` turns UUIDs and enums in `configuration` into JSON when you
+  create it. A value without a JSON form now raises `ValidationError` there instead of
+  failing when the request is sent. Type checkers ask for JSON values, such as `str(room.id)`.
 - Share an HTTP/2 connection between REST requests and the event stream by default.
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.
@@ -22,6 +31,12 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ### Development
 
+- Upgrade to Smelt 0.27.0 and enforce its new checks for unpacked generators, untyped
+  dictionaries in results and fields, sleeping tests and assertions on run time.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`
+  and `uv run --locked smelt skill install --force`. The `frameworks` rules are now named
+  after their library; rename them with `uv run --locked smelt config migrate --write`.
+- Entertainment stream tests wait for frames and check the frame rate on a virtual clock.
 - Upgrade to Smelt 0.26.0 and its YAML version 4. The house policy now forbids comments and
   module docstrings and keeps docstrings only on interfaces. Hueify also enforces absolute
   imports, `match` for type dispatch, named validation steps, the project exception hierarchy,

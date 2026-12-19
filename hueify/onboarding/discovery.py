@@ -14,4 +14,4 @@ async def discover_bridges() -> list[DiscoveredBridge]:
         bridges = response.json()
         if not bridges:
             raise RuntimeError("No Hue Bridge found on the network.")
-        return [DiscoveredBridge(**b) for b in bridges]
+        return [DiscoveredBridge.model_validate(bridge) for bridge in bridges]
