@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.29.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -101,6 +101,8 @@ style:
     base: hueify.errors.HueifyError
     allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
   file_naming: {yaml_extension: yml}
+  module_logger_name: logger
+  ordering: {constants_first: true}
   navigation:
     # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
     namespace_types: [hueify.clip.ClipClient]
@@ -114,21 +116,32 @@ rules:
   api/excess-package-import-paths: error
   api/missing-facade-export: error
   complexity/duplicate-parameter-group: error
+  complexity/excess-boolean-nesting: error
+  complexity/excess-boolean-terms: error
   complexity/excess-constructor-decisions: {severity: error, max: 2}
   complexity/excess-constructor-parameters: error
   complexity/excess-module-imports: {severity: error, max: 10}
   complexity/forbidden-generator-unpacking: error
+  modeling/excess-literal-key-lookups: error
+  modeling/parallel-mapping-fields: error
+  modeling/prefer-str-enum-alias: error
+  modeling/prefer-str-enum-dispatch: error
   typing/literal-duplicates-enum: error
+  typing/prefer-named-mapping-key: error
+  typing/prefer-narrow-string-parameter: error
   typing/redundant-future-annotations: error
   typing/untyped-dict-field: error
   typing/untyped-dict-return: error
   tests/duplicate-test-double: error
   tests/elapsed-time-assertion: error
   tests/fixture-shadowing: error
+  tests/independent-case-loop: {severity: error, exception_loops: true}
   tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
   tests/missing-mock-spec: error
-  tests/parameter-dependent-branch: error
+  tests/opaque-assertion: error
+  tests/parameter-dependent-branch: {severity: error, expected_values: true}
   tests/real-time-wait: error
+  tests/unbounded-wait: {severity: error, polling_loops: true}
   meta/uncovered-package-facade: error
   layout/callee-before-caller: error
   idioms/prefer-callable-instance: error

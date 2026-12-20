@@ -8,7 +8,7 @@ to include the DTLS tests.
 - Inherit the shared rules from `pkg:house_policy/base.yml`. Keep the CLI,
   policy tag, schema and skill on the same release. Inspect inherited rules
   with `uv run --locked smelt config show --sources`.
-- Before editing Python, run `uv run --locked smelt context <path> --guide`.
+- Before editing Python, run `uv run --locked smelt context <path>... --guide`.
   Import other Hueify packages through their public exports and mirror the
   source path under `tests/`.
 - Run `uv run --locked smelt check --changed --fail-on warning --format concise`

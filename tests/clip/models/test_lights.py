@@ -12,10 +12,9 @@ def test_effect_action_writes_still_require_an_effect() -> None:
     with pytest.raises(ValidationError) as caught:
         m.EffectsV2Update.model_validate({"action": {"effect_values": ["candle"]}})
 
-    assert any(
-        error["loc"] == ("action", "effect") and error["type"] == "missing"
-        for error in caught.value.errors()
-    )
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
+        ("missing", ("action", "effect"))
+    ]
 
 
 def test_effect_action_state_accepts_an_existing_action_model() -> None:

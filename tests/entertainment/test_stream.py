@@ -270,11 +270,12 @@ class TestOpening:
     @pytest.mark.parametrize(
         ("rejections", "expected_notes", "actions"),
         [
-            ([], [], ["start", "stop"]),
-            (
+            pytest.param([], [], ["start", "stop"], id="released-at-once"),
+            pytest.param(
                 [httpx2.ReadError("connection lost")],
                 ["Could not release entertainment area: connection lost"],
                 ["start", "stop", "stop"],
+                id="released-on-close",
             ),
         ],
     )

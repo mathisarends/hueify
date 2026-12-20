@@ -155,7 +155,10 @@ async def test_http_registration_errors_are_not_retried(status):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("payload", [[], [{}]])
+@pytest.mark.parametrize(
+    "payload",
+    [pytest.param([], id="no-result"), pytest.param([{}], id="empty-result")],
+)
 async def test_empty_registration_results_do_not_become_link_button_timeouts(payload):
     with (
         patch.object(asyncio, "sleep") as sleep,

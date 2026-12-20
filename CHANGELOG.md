@@ -31,6 +31,13 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ### Development
 
+- Upgrade to Smelt 0.29.0. Hueify now also checks for long or nested conditions, strings that
+  stand for a fixed set of values, parallel mappings, unnamed test cases, `any()` assertions
+  that hide the compared values, and polling loops without a deadline. It expects literal
+  constants before the classes and functions they can precede, and module loggers named `logger`.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`
+  and `uv run --locked smelt skill install --force`, which replaces the bundled guides with
+  `smelt rules` and `smelt explain`.
 - Upgrade to Smelt 0.27.0 and enforce its new checks for unpacked generators, untyped
   dictionaries in results and fields, sleeping tests and assertions on run time.
   **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment`

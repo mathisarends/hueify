@@ -44,6 +44,14 @@ MAX_RATE = 60
 
 _ROLLBACK_SECONDS = 10.0
 
+_MISSING_CLIENT_KEY_MESSAGE = (
+    "No Hue client key found, and entertainment streaming cannot work without "
+    "one.\n"
+    "The bridge only hands it out while registering an application. Call "
+    "`hueify.onboarding.setup()` and set HUE_CLIENT_KEY from its output, or pass "
+    "client_key to Hue() directly."
+)
+
 
 class _Claim(Enum):
     NONE = auto()
@@ -351,12 +359,3 @@ def _dtls_connection() -> type[DtlsPskConnection]:
             "entertainment extra: pip install 'hueify[entertainment]'"
         ) from error
     return DtlsPskConnection
-
-
-_MISSING_CLIENT_KEY_MESSAGE = (
-    "No Hue client key found, and entertainment streaming cannot work without "
-    "one.\n"
-    "The bridge only hands it out while registering an application. Call "
-    "`hueify.onboarding.setup()` and set HUE_CLIENT_KEY from its output, or pass "
-    "client_key to Hue() directly."
-)
