@@ -31,6 +31,9 @@ time, move the entries under a version and date and start a new Unreleased secti
 
 ### Development
 
+- Upgrade to Smelt 0.30.0. Hueify now checks for repeated numeric factors across functions,
+  inline lookup tables embedded in larger expressions, and a bare `return` that hides the
+  choice between two final calls.
 - Upgrade to Smelt 0.29.0. Hueify now also checks for long or nested conditions, strings that
   stand for a fixed set of values, parallel mappings, unnamed test cases, `any()` assertions
   that hide the compared values, and polling loops without a deadline. It expects literal

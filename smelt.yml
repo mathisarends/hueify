@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.29.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.30.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -122,6 +122,7 @@ rules:
   complexity/excess-constructor-parameters: error
   complexity/excess-module-imports: {severity: error, max: 10}
   complexity/forbidden-generator-unpacking: error
+  complexity/repeated-numeric-factor: error
   modeling/excess-literal-key-lookups: error
   modeling/parallel-mapping-fields: error
   modeling/prefer-str-enum-alias: error
@@ -144,6 +145,7 @@ rules:
   tests/unbounded-wait: {severity: error, polling_loops: true}
   meta/uncovered-package-facade: error
   layout/callee-before-caller: error
+  idioms/inline-dict-lookup: error
   idioms/prefer-callable-instance: error
   idioms/prefer-match-type-dispatch: error
   pydantic/forbidden-settings-default: error
