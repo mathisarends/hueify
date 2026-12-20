@@ -4,12 +4,12 @@ extends: [pkg:house_policy/base.yml]
 
 project:
   source_roots: [.]
-  root_packages: [hueify, examples, benchmarks]
+  root_packages: [hueify, examples]
   test_roots: [tests]
 
 architecture:
   # Standalone scripts assemble clients, but library modules must never import them.
-  composition_root: [examples, benchmarks]
+  composition_root: [examples]
   default_third_party: deny
   import_graph:
     cycles: [modules]
