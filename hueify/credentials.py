@@ -11,6 +11,14 @@ _IP_ADDRESS_PARTS = 4
 _IP_ADDRESS_PART_MIN = 0
 _IP_ADDRESS_PART_MAX = 255
 
+_MISSING_CREDENTIALS_MESSAGE = (
+    "No Hue bridge credentials found.\n"
+    "Call `hueify.onboarding.setup()` to discover your bridge and register "
+    "an application key, then set HUE_BRIDGE_IP and HUE_APP_KEY in your "
+    "environment or a .env file.\n"
+    "You can also pass bridge_ip and app_key to Hue() directly."
+)
+
 
 class HueBridgeCredentials(BaseSettings):
     model_config = SettingsConfigDict(
@@ -98,12 +106,3 @@ def load_credentials(
         if any(issue["type"] == "missing" for issue in error.errors()):
             raise MissingCredentialsError(_MISSING_CREDENTIALS_MESSAGE) from error
         raise
-
-
-_MISSING_CREDENTIALS_MESSAGE = (
-    "No Hue bridge credentials found.\n"
-    "Call `hueify.onboarding.setup()` to discover your bridge and register "
-    "an application key, then set HUE_BRIDGE_IP and HUE_APP_KEY in your "
-    "environment or a .env file.\n"
-    "You can also pass bridge_ip and app_key to Hue() directly."
-)

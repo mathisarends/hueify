@@ -47,9 +47,13 @@ def test_a_smart_scene_is_named_and_belongs_to_a_group(
 @pytest.mark.parametrize(
     "values",
     [
-        {"kind": "time"},
-        {"kind": "sunset", "time": {"hour": 7, "minute": 0}},
-        {"kind": "time", "time": {"hour": 24, "minute": 0}},
+        pytest.param({"kind": "time"}, id="clock-without-time"),
+        pytest.param(
+            {"kind": "sunset", "time": {"hour": 7, "minute": 0}}, id="sunset-with-time"
+        ),
+        pytest.param(
+            {"kind": "time", "time": {"hour": 24, "minute": 0}}, id="hour-out-of-range"
+        ),
     ],
 )
 def test_smart_scene_times_validate_clock_and_sunset_variants(values: dict) -> None:

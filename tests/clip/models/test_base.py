@@ -24,10 +24,9 @@ def test_partial_updates_do_not_add_state_or_clear_unrelated_fields(
     )
     with pytest.raises(ValidationError) as caught:
         model.model_validate({**values, "misspelled_setting": True})
-    assert any(
-        error["type"] == "extra_forbidden" and error["loc"] == ("misspelled_setting",)
-        for error in caught.value.errors()
-    )
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
+        ("extra_forbidden", ("misspelled_setting",))
+    ]
 
 
 @pytest.mark.parametrize(
@@ -57,10 +56,9 @@ def test_typed_requests_reject_misspelled_fields_at_every_schema_depth(
     with pytest.raises(ValidationError) as caught:
         model.model_validate(payload)
 
-    assert any(
-        error["type"] == "extra_forbidden" and error["loc"] == location
-        for error in caught.value.errors()
-    )
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [
+        ("extra_forbidden", location)
+    ]
 
 
 def test_typed_requests_also_check_preconstructed_nested_models():

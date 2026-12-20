@@ -25,7 +25,7 @@ To run the staged checks before every commit, install the hook once with
 ## Smelt
 
 [Smelt](../smelt.yml) checks architecture, source conventions and test quality. It inherits the
-[house policy](https://github.com/mathisarends/smelt/tree/v0.27.0/policies) from the
+[house policy](https://github.com/mathisarends/smelt/tree/v0.29.0/policies) from the
 development dependencies; Hueify defines its layers, public imports and test layout itself.
 The import policy keeps `cryptography` behind the DTLS adapter and out of the
 startup imports of `hueify` and `hueify.onboarding`.
@@ -38,22 +38,32 @@ stay. Record a deliberate exception to a rule as an `ignore` entry with a reason
 
 Functions and models name their fields; JSON whose keys the bridge decides is
 `dict[str, JsonValue]`. Tests wait for an event or a frame, or replace the clock. They
-neither sleep for a fixed time nor assert how long something took.
+neither sleep for a fixed time nor assert how long something took. A loop that yields until
+a state changes runs inside `asyncio.timeout`. Name test cases made of lists or dictionaries
+with `pytest.param(..., id=...)`.
+
+Put new constants with a literal value at the top of the module, below the imports and the
+logger. The module logger is called `logger`.
 
 | Task | Command |
 | --- | --- |
 | See where each rule comes from | `uv run --locked smelt config show --sources` |
+| Read what a rule expects and how Hueify sets it | `uv run --locked smelt explain <rule>` |
+| Find rules that apply here but are off | `uv run --locked smelt rules --unconfigured` |
 | Inspect unresolved dynamic imports | `uv run --locked smelt check --show-coverage --format json` |
-| Install the matching agent skill and offline reference | `uv run --locked smelt skill install` |
+| Install the matching agent skill | `uv run --locked smelt skill install` |
 
 To upgrade Smelt:
 
 1. Change the `smelt-cli` pin and the `house-policy` Git tag together in `pyproject.toml`.
 2. Run `uv lock` and `uv sync --locked --extra entertainment`. CI and the staged hook use the lockfile.
-3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.27.0/docs/upgrading.md)
+3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.29.0/docs/upgrading.md)
    for configuration, suppression and schema changes required by the target release,
    and raise the schema URL at the top of `smelt.yml`.
-4. Run `uv run --locked smelt skill install --force` and the full checks above.
+4. Compare the options of the house policy with the `rules` in `smelt.yml`. A local entry
+   replaces the inherited one, so a bare severity drops its options. Then try the rules from
+   `smelt rules --unconfigured` with `smelt check --select <rule> --show-hints`.
+5. Run `uv run --locked smelt skill install --force` and the full checks above.
 
 ## Releases
 
