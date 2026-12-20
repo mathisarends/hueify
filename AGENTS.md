@@ -13,6 +13,8 @@ to include the DTLS tests.
   source path under `tests/`.
 - Run `uv run --locked smelt check --changed --fail-on warning --format concise`
   and the relevant tests. Use `--base origin/main` to review the branch.
-  Run the full checks in `docs/development.md` after changing policy.
+  After changing policy, run `uv run --locked` with each of `ruff check .`,
+  `ruff format --check .`, `smelt check --fail-on warning`, `ty check` and
+  `--extra entertainment pytest`.
 - Record user-visible changes under Unreleased in the changelog. Include
   migration instructions for incompatible changes.

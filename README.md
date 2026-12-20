@@ -19,7 +19,7 @@ python -m pip install "hueify>=0.13.0"
 Upgrading from 0.12.0? Keep your keys and follow the
 [changelog](https://github.com/mathisarends/hueify/blob/main/CHANGELOG.md#0130---2026-12-13).
 From 0.11.0 or older, start with the
-[migration guide](https://github.com/mathisarends/hueify/blob/main/docs/migration.md).
+[migration guide](https://github.com/mathisarends/hueify/blob/v0.13.0/docs/migration.md).
 For a new bridge, run setup once.
 
 ```bash
@@ -82,17 +82,8 @@ For light shows, install `hueify[entertainment]` and use `area.stream()`.
 
 ## Learn more
 
-| I want to... | Read |
-| --- | --- |
-| Configure credentials, timeouts or TLS | [Setup](https://github.com/mathisarends/hueify/blob/main/docs/guides/setup.md) |
-| Set colors, transitions and effects | [Lights](https://github.com/mathisarends/hueify/blob/main/docs/guides/lights.md) |
-| Work with rooms, zones and scenes | [Rooms and scenes](https://github.com/mathisarends/hueify/blob/main/docs/guides/rooms-and-scenes.md) |
-| Look things up, read state, use sensors and devices | [Resources](https://github.com/mathisarends/hueify/blob/main/docs/guides/resources.md) |
-| Follow changes and survive connection loss | [Events](https://github.com/mathisarends/hueify/blob/main/docs/guides/events.md) |
-| Build light shows | [Entertainment](https://github.com/mathisarends/hueify/blob/main/docs/guides/entertainment.md) |
-| Check which bridge endpoints are covered | [CLIP v2 coverage](https://github.com/mathisarends/hueify/blob/main/docs/clip-v2-coverage.md) |
-| Copy a script that runs | [Examples](https://github.com/mathisarends/hueify/tree/main/examples) |
+The [examples](https://github.com/mathisarends/hueify/tree/main/examples) have a runnable
+script for each use case.
 
 [Changelog](https://github.com/mathisarends/hueify/blob/main/CHANGELOG.md) ·
-[Development](https://github.com/mathisarends/hueify/blob/main/docs/development.md) ·
 [MIT License](https://github.com/mathisarends/hueify/blob/main/LICENSE)

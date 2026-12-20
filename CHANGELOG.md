@@ -2,8 +2,8 @@
 
 All notable changes are recorded here. Record new changes under **Unreleased**
 in the same commit. Mark incompatible changes **Breaking** and describe right here how
-to adapt existing code, so that the guides only cover the current behavior. At release
-time, move the entries under a version and date and start a new Unreleased section.
+to adapt existing code. At release time, move the entries under a version and date and
+start a new Unreleased section.
 
 ## Unreleased
 
@@ -26,8 +26,8 @@ time, move the entries under a version and date and start a new Unreleased secti
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.
 - Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
-  The [guides](docs/guides) document the behavior, now including a table of every
-  `ReconnectPolicy` field.
+- Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
+  The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
 
 ### Development
 
@@ -66,8 +66,7 @@ time, move the entries under a version and date and start a new Unreleased secti
   Only the DTLS crypto adapter may import `cryptography` directly. The color module's
   named imports from the CLIP package are limited to `ColorXY`.
 - Review repeated test cleanup by module and flag long constructors and duplicated test doubles.
-- The CLIP benchmark now measures delivery of an in-memory SSE update to an open `lights.watch()`.
-  This replaces the timing for dispatch with zero subscribers.
+- Remove the CLIP benchmark.
 
 ## 0.13.0 - 2026-12-13
 
@@ -127,7 +126,7 @@ Check these differences when you replace a callback:
   task, or enter a new watch and read the current state again.
 - **Order:** callbacks for one event finished before the next event began, and connection
   callbacks ran after earlier events. Separate watches don't wait for each other. If you reload
-  state on reconnect, [cancel and await the old consumer first](docs/guides/events.md#reload-state-after-an-outage).
+  state on reconnect, [cancel and await the old consumer first](https://github.com/mathisarends/hueify/blob/v0.13.0/docs/guides/events.md#reload-state-after-an-outage).
 - **First status:** `watch_connection()` begins with the current status, which is usually
   `connected=False`. The callback only reported changes.
 - **`hue.events.pending_events`** now counts the unread events of all resource watches instead of
@@ -179,7 +178,7 @@ Check these differences when you replace a callback:
   `hue.events` and start entertainment sessions with `area.stream()`.
 - RGB channels, kelvin and mirek require integers.
 
-See [Migrating from 0.11.0 to 0.12.0](docs/migration.md#from-v0110-to-v0120) for
+See [Migrating from 0.11.0 to 0.12.0](https://github.com/mathisarends/hueify/blob/v0.13.0/docs/migration.md#from-v0110-to-v0120) for
 renamed calls, imports and error handling.
 
 ### Added
@@ -201,7 +200,7 @@ renamed calls, imports and error handling.
 
 ### Breaking
 
-The [migration guide](docs/migration.md#from-v0100-to-v0110) describes the required
+The [migration guide](https://github.com/mathisarends/hueify/blob/v0.13.0/docs/migration.md#from-v0100-to-v0110) describes the required
 changes.
 
 - Hueify uses [`httpx2`](https://github.com/pydantic/httpx2) for HTTP and SSE.
@@ -223,7 +222,7 @@ changes.
 
 ### Breaking
 
-The [migration guide](docs/migration.md#from-v090-to-v0100) describes the
+The [migration guide](https://github.com/mathisarends/hueify/blob/v0.13.0/docs/migration.md#from-v090-to-v0100) describes the
 required changes and examples for agents and maintainers.
 
 - Scene, room and zone creation require dedicated create models; typed writes

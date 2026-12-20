@@ -59,7 +59,6 @@ ignore = [
 [tool.ty.src]
 include = [
     "hueify",
-    "benchmarks",
     "examples",
     "tests/handles",
     "tests/lights",
