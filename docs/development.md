@@ -25,7 +25,7 @@ To run the staged checks before every commit, install the hook once with
 ## Smelt
 
 [Smelt](../smelt.yml) checks architecture, source conventions and test quality. It inherits the
-[house policy](https://github.com/mathisarends/smelt/tree/v0.29.0/policies) from the
+[house policy](https://github.com/mathisarends/smelt/tree/v0.30.0/policies) from the
 development dependencies; Hueify defines its layers, public imports and test layout itself.
 The import policy keeps `cryptography` behind the DTLS adapter and out of the
 startup imports of `hueify` and `hueify.onboarding`.
@@ -45,6 +45,12 @@ with `pytest.param(..., id=...)`.
 Put new constants with a literal value at the top of the module, below the imports and the
 logger. The module logger is called `logger`.
 
+When a numeric factor appears in three calculations across multiple functions in a
+module, check whether they share a conversion. If so, name the factor or extract the
+conversion. Give a lookup table with three or more entries a name when its result
+feeds a larger expression. When a function ends by choosing between two calls, use
+`if` and `else`. Guard clauses can still return early.
+
 | Task | Command |
 | --- | --- |
 | See where each rule comes from | `uv run --locked smelt config show --sources` |
@@ -57,7 +63,7 @@ To upgrade Smelt:
 
 1. Change the `smelt-cli` pin and the `house-policy` Git tag together in `pyproject.toml`.
 2. Run `uv lock` and `uv sync --locked --extra entertainment`. CI and the staged hook use the lockfile.
-3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.29.0/docs/upgrading.md)
+3. Follow the [Smelt upgrade guide](https://github.com/mathisarends/smelt/blob/v0.30.0/docs/upgrading.md)
    for configuration, suppression and schema changes required by the target release,
    and raise the schema URL at the top of `smelt.yml`.
 4. Compare the options of the house policy with the `rules` in `smelt.yml`. A local entry
