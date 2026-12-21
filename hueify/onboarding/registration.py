@@ -31,7 +31,7 @@ class _RegistrationResult(BaseModel):
     error: _RegistrationError | None = None
 
 
-_REGISTRATION_RESPONSE = TypeAdapter(list[_RegistrationResult])
+_REGISTRATION_RESPONSE_ADAPTER = TypeAdapter(list[_RegistrationResult])
 
 
 async def register_app_key(
@@ -43,7 +43,7 @@ async def register_app_key(
         for _ in range(_TIMEOUT_SECONDS // _POLL_INTERVAL_SECONDS):
             response = await client.post(f"https://{bridge_ip}/api", json=payload)
             response.raise_for_status()
-            results = _REGISTRATION_RESPONSE.validate_python(response.json())
+            results = _REGISTRATION_RESPONSE_ADAPTER.validate_python(response.json())
             errors = [result.error for result in results if result.error is not None]
             if any(error.type != _LINK_BUTTON_NOT_PRESSED for error in errors):
                 raise BridgeError(errors)
