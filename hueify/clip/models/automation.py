@@ -22,7 +22,7 @@ from hueify.clip.models.base import (
     ResourceType,
 )
 
-_JSON_SERIALIZER = TypeAdapter(Any)
+_JSON_ADAPTER = TypeAdapter(Any)
 
 
 class BehaviorScript(HueResource, NamedServiceMixin):
@@ -65,7 +65,7 @@ class BehaviorInstanceUpdate(EnabledRequest):
     @field_validator("configuration", mode="before")
     @classmethod
     def _write_ids_as_json(cls, configuration: object) -> object:
-        return _JSON_SERIALIZER.dump_python(configuration, mode="json")
+        return _JSON_ADAPTER.dump_python(configuration, mode="json")
 
 
 class GeofenceClient(HueResource):

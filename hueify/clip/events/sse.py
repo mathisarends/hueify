@@ -16,8 +16,8 @@ from hueify.errors import StreamAuthenticationError
 
 logger = logging.getLogger(__name__)
 
-_EVENT_MESSAGES = TypeAdapter(list[Any])
-_EVENT = TypeAdapter(AnyHueEvent)
+_EVENT_MESSAGES_ADAPTER = TypeAdapter(list[Any])
+_EVENT_ADAPTER = TypeAdapter(AnyHueEvent)
 
 
 class _EventContainer(BaseModel):
@@ -107,7 +107,7 @@ class ServerSentEventStream:
 
     def _handle_sse(self, sse: httpx2.ServerSentEvent) -> None:
         try:
-            messages = _EVENT_MESSAGES.validate_json(sse.data)
+            messages = _EVENT_MESSAGES_ADAPTER.validate_json(sse.data)
         except ValidationError as error:
             logger.warning(f"Failed to parse SSE payload: {error}")
             return
@@ -120,7 +120,7 @@ class ServerSentEventStream:
                 continue
             for raw_event in message.data:
                 try:
-                    event = _EVENT.validate_python(
+                    event = _EVENT_ADAPTER.validate_python(
                         raw_event, extra="allow", context=BRIDGE_READ_CONTEXT
                     )
                 except ValidationError as error:

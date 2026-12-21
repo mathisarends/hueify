@@ -15,7 +15,7 @@ from hueify.clip.models import (
 from hueify.credentials import HueBridgeCredentials
 
 _HUE_API_BASE_PATH = "/clip/v2/resource"
-_WRITE_RESPONSE = TypeAdapter(HueApiResponse[ResourceIdentifier])
+_WRITE_RESPONSE_ADAPTER = TypeAdapter(HueApiResponse[ResourceIdentifier])
 
 
 def _write_payload(data: BaseModel) -> dict[str, JsonValue]:
@@ -79,7 +79,7 @@ class HttpClient:
             json=_write_payload(data),
         )
         response.raise_for_status()
-        return _WRITE_RESPONSE.validate_json(response.content)
+        return _WRITE_RESPONSE_ADAPTER.validate_json(response.content)
 
     async def put(
         self, endpoint: str, data: BaseModel
@@ -90,12 +90,12 @@ class HttpClient:
             json=_write_payload(data),
         )
         response.raise_for_status()
-        return _WRITE_RESPONSE.validate_json(response.content)
+        return _WRITE_RESPONSE_ADAPTER.validate_json(response.content)
 
     async def delete(self, endpoint: str) -> HueApiResponse[ResourceIdentifier]:
         response = await self.client.delete(self._url(endpoint), headers=self._headers)
         response.raise_for_status()
-        return _WRITE_RESPONSE.validate_json(response.content)
+        return _WRITE_RESPONSE_ADAPTER.validate_json(response.content)
 
     async def application_id(self) -> str | None:
         response = await self.client.get(
