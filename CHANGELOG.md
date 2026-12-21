@@ -34,6 +34,9 @@ start a new Unreleased section.
 - Upgrade to Smelt 0.31.0. `smelt.yml` keeps only Hueify's own settings and
   inherits the rest from the House Policy. Module-level Pydantic type adapters end in
   `_ADAPTER`. Every `README.md` needs a word budget, and paragraphs stay within 50 words.
+  Module names have at most two parts, and sibling modules that are imported together
+  share no prefix. The examples `rooms_and_zones.py`, `sensors_and_devices.py` and
+  `server_sent_events.py` are now `groups.py`, `devices.py` and `events.py`.
 - Upgrade to Smelt 0.30.0. Hueify now checks for repeated numeric factors across functions,
   inline lookup tables embedded in larger expressions, and a bare `return` that hides the
   choice between two final calls.
