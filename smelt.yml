@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.33.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -111,17 +111,8 @@ rules:
   docs/excess-instruction-words: {severity: error, max: 200}
   docs/missing-document-budget: error
   docs/excess-paragraph-words: {severity: error, max: 50}
-  layout/duplicate-module-prefix: error
-  layout/excess-module-name-parts: error
-  modeling/duplicate-str-enum: error
-  modeling/mutually-exclusive-boolean-parameters: error
-  typing/duplicate-annotated-type: error
-  pydantic/mutable-field-in-frozen-model: error
 
 ignore:
-  - rule: layout/file-name-convention
-    paths: [.pre-commit-config.yaml]
-    reason: pre-commit reads its configuration only under this name.
   - rule: pydantic/forbidden-settings-default
     paths: [hueify/credentials.py]
     reason: Only entertainment streaming needs a client key, so it stays optional.

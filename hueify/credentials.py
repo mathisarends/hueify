@@ -1,6 +1,6 @@
 import re
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hueify.errors import MissingCredentialsError
@@ -30,8 +30,8 @@ class HueBridgeCredentials(BaseSettings):
     )
 
     hue_bridge_ip: str = Field(alias="HUE_BRIDGE_IP")
-    hue_app_key: str = Field(alias="HUE_APP_KEY")
-    hue_client_key: str | None = Field(default=None, alias="HUE_CLIENT_KEY")
+    hue_app_key: SecretStr = Field(alias="HUE_APP_KEY")
+    hue_client_key: SecretStr | None = Field(default=None, alias="HUE_CLIENT_KEY")
 
     @field_validator("hue_bridge_ip")
     @classmethod
@@ -63,12 +63,13 @@ class HueBridgeCredentials(BaseSettings):
 
     @field_validator("hue_app_key")
     @classmethod
-    def validate_app_key(cls, value: str) -> str:
-        if len(value) < _MIN_APP_KEY_LENGTH:
+    def validate_app_key(cls, value: SecretStr) -> SecretStr:
+        app_key = value.get_secret_value()
+        if len(app_key) < _MIN_APP_KEY_LENGTH:
             raise ValueError(
                 f"Hue App Key must have at least {_MIN_APP_KEY_LENGTH} characters"
             )
-        if not re.fullmatch(r"[a-zA-Z0-9\-]+", value):
+        if not re.fullmatch(r"[a-zA-Z0-9\-]+", app_key):
             raise ValueError(
                 "Hue App Key must be alphanumeric (letters, digits, and hyphens only)"
             )
@@ -76,14 +77,17 @@ class HueBridgeCredentials(BaseSettings):
 
     @field_validator("hue_client_key")
     @classmethod
-    def validate_client_key(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
+    def validate_client_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
             return None
-        if not re.fullmatch(r"[0-9a-fA-F]{32}", value.strip()):
+        client_key = value.get_secret_value().strip()
+        if not client_key:
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", client_key):
             raise ValueError(
                 f"Hue Client Key must be {_CLIENT_KEY_LENGTH} hexadecimal characters"
             )
-        return value.strip()
+        return SecretStr(client_key)
 
 
 def load_credentials(

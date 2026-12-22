@@ -46,7 +46,7 @@ class HttpClient:
         self._bridge_url = f"https://{credentials.hue_bridge_ip}"
         self._base_url = f"{self._bridge_url}{_HUE_API_BASE_PATH}"
         self._headers = {
-            "hue-application-key": credentials.hue_app_key,
+            "hue-application-key": credentials.hue_app_key.get_secret_value(),
             "Content-Type": "application/json",
         }
         self.client = httpx2.AsyncClient(

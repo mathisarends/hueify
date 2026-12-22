@@ -2,8 +2,9 @@ import builtins
 from unittest.mock import patch
 
 import pytest
+from pydantic import SecretStr
 
-from hueify.credentials import HueBridgeCredentials
+from hueify.credentials import HueBridgeCredentials, load_credentials
 from hueify.onboarding import (
     DiscoveredBridge,
     RegisteredApp,
@@ -63,8 +64,8 @@ def test_setup_returns_the_discovered_and_registered_credentials(
     register.assert_awaited_once_with(BRIDGE_A.internalipaddress)
     assert isinstance(credentials, HueBridgeCredentials)
     assert credentials.hue_bridge_ip == BRIDGE_A.internalipaddress
-    assert credentials.hue_app_key == APP_KEY
-    assert credentials.hue_client_key == CLIENT_KEY
+    assert credentials.hue_app_key == SecretStr(APP_KEY)
+    assert credentials.hue_client_key == SecretStr(CLIENT_KEY)
 
 
 def test_setup_writes_nothing_and_prints_the_variables(
@@ -79,6 +80,18 @@ def test_setup_writes_nothing_and_prints_the_variables(
     assert f"HUE_BRIDGE_IP={BRIDGE_A.internalipaddress}" in printed
     assert f"HUE_APP_KEY={APP_KEY}" in printed
     assert f"HUE_CLIENT_KEY={CLIENT_KEY}" in printed
+
+
+def test_the_printed_variables_work_as_a_dotenv_file(
+    discover, register, capsys, tmp_path, without_stored_credentials
+) -> None:
+    with patch.object(builtins, "input"):
+        credentials = setup()
+    printed = capsys.readouterr().out.splitlines()
+    variables = [line.strip() for line in printed if line.startswith("  HUE_")]
+    (tmp_path / ".env").write_text("\n".join(variables), encoding="utf-8")
+
+    assert load_credentials() == credentials
 
 
 def test_setup_reports_missing_streaming_credentials(

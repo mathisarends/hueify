@@ -52,9 +52,9 @@ def _select_bridge(
 def _print_credentials(credentials: HueBridgeCredentials) -> None:
     print("\nSetup complete. Hueify reads these values:\n")
     print(f"  HUE_BRIDGE_IP={credentials.hue_bridge_ip}")
-    print(f"  HUE_APP_KEY={credentials.hue_app_key}")
+    print(f"  HUE_APP_KEY={credentials.hue_app_key.get_secret_value()}")
     if credentials.hue_client_key is not None:
-        print(f"  HUE_CLIENT_KEY={credentials.hue_client_key}")
+        print(f"  HUE_CLIENT_KEY={credentials.hue_client_key.get_secret_value()}")
     print(
         "\nSet them in your environment or write them to a .env file.\n"
         "These keys control your bridge - keep them out of version control."
