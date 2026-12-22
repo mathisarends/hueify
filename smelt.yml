@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.33.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -119,9 +119,6 @@ rules:
   pydantic/mutable-field-in-frozen-model: error
 
 ignore:
-  - rule: layout/file-name-convention
-    paths: [.pre-commit-config.yaml]
-    reason: pre-commit reads its configuration only under this name.
   - rule: pydantic/forbidden-settings-default
     paths: [hueify/credentials.py]
     reason: Only entertainment streaming needs a client key, so it stays optional.
