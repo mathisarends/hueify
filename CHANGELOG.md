@@ -31,6 +31,10 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.32.0, which follows the inherited `_clip`, so its exception is gone.
+  Hueify now also rejects duplicate `StrEnum` classes, mutually exclusive boolean parameters,
+  repeated `Annotated` parameter types and mutable fields on frozen Pydantic models.
+  Discriminated unions that name a field use `type`.
 - Upgrade to Smelt 0.31.0. `smelt.yml` keeps only Hueify's own settings and
   inherits the rest from the House Policy. Module-level Pydantic type adapters end in
   `_ADAPTER`. Every `README.md` needs a word budget, and paragraphs stay within 50 words.

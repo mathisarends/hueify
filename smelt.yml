@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.31.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -95,6 +95,8 @@ docs:
 
 style:
   imports: {style: absolute}
+  # Every bridge resource and event names its variant in this field.
+  discriminator_name: type
   errors:
     base: hueify.errors.HueifyError
     allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
@@ -111,11 +113,12 @@ rules:
   docs/excess-paragraph-words: {severity: error, max: 50}
   layout/duplicate-module-prefix: error
   layout/excess-module-name-parts: error
+  modeling/duplicate-str-enum: error
+  modeling/mutually-exclusive-boolean-parameters: error
+  typing/duplicate-annotated-type: error
+  pydantic/mutable-field-in-frozen-model: error
 
 ignore:
-  - rule: complexity/excess-attribute-depth
-    paths: [hueify/groups.py, hueify/lights/**, hueify/scenes.py, hueify/sensors.py]
-    reason: The inherited _clip is the ClipClient namespace, which Smelt cannot infer.
   - rule: layout/file-name-convention
     paths: [.pre-commit-config.yaml]
     reason: pre-commit reads its configuration only under this name.
