@@ -22,6 +22,12 @@ start a new Unreleased section.
 - `BehaviorInstanceUpdate` turns UUIDs and enums in `configuration` into JSON when you
   create it. A value without a JSON form now raises `ValidationError` there instead of
   failing when the request is sent. Type checkers ask for JSON values, such as `str(room.id)`.
+- **Breaking:** `hue_app_key` and `hue_client_key` of the credentials that `setup()` returns
+  and `hue.clip.credentials` holds are a Pydantic `SecretStr`. Printing, logging or
+  serializing the credentials now shows `**********` instead of the keys. Where you store,
+  compare or pass on a key, read it with `credentials.hue_app_key.get_secret_value()`.
+  `hue_client_key` can still be `None`. `Hue()`, the environment and `.env` keep taking
+  plain strings, and `setup()` still prints the real values.
 - Share an HTTP/2 connection between REST requests and the event stream by default.
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.

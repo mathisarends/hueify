@@ -50,7 +50,8 @@ class ServerSentEventStream:
         transport: httpx2.AsyncBaseTransport | None = None,
         client: httpx2.AsyncClient | None = None,
     ) -> None:
-        self._credentials = credentials
+        self._bridge_ip = credentials.hue_bridge_ip
+        self._app_key = credentials.hue_app_key
         self._event_bus = event_bus
         self._connection = connection
         self._verify_ssl = verify_ssl
@@ -66,7 +67,7 @@ class ServerSentEventStream:
         self._last_event_id: str | None = None
 
     async def run_once(self) -> None:
-        logger.info("Connecting to event stream at %s", self._credentials.hue_bridge_ip)
+        logger.info("Connecting to event stream at %s", self._bridge_ip)
         received_event = False
 
         try:
@@ -100,7 +101,7 @@ class ServerSentEventStream:
         return httpx2.AsyncClient(verify=self._verify_ssl, transport=self._transport)
 
     def _request_headers(self) -> dict[str, str]:
-        headers = {"hue-application-key": self._credentials.hue_app_key}
+        headers = {"hue-application-key": self._app_key.get_secret_value()}
         if self._last_event_id is not None:
             headers["Last-Event-ID"] = self._last_event_id
         return headers

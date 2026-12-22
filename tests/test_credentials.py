@@ -1,5 +1,5 @@
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from hueify import MissingCredentialsError
 from hueify.credentials import HueBridgeCredentials, load_credentials
@@ -63,15 +63,15 @@ class TestHueAppKeyValidation:
 
     def test_valid_app_key(self):
         credentials = self._make(VALID_APP_KEY)
-        assert credentials.hue_app_key == VALID_APP_KEY
+        assert credentials.hue_app_key == SecretStr(VALID_APP_KEY)
 
     def test_valid_app_key_exactly_min_length(self):
         key = "b" * 20
-        assert self._make(key).hue_app_key == key
+        assert self._make(key).hue_app_key == SecretStr(key)
 
     def test_valid_app_key_longer_than_min(self):
         key = "c" * 40
-        assert self._make(key).hue_app_key == key
+        assert self._make(key).hue_app_key == SecretStr(key)
 
     def test_invalid_app_key_too_short(self):
         with pytest.raises(ValidationError, match="at least 20 characters"):
@@ -93,15 +93,19 @@ class TestHueClientKeyValidation:
         )
 
     def test_valid_client_key(self):
-        assert self._make(VALID_CLIENT_KEY).hue_client_key == VALID_CLIENT_KEY
+        assert self._make(VALID_CLIENT_KEY).hue_client_key == SecretStr(
+            VALID_CLIENT_KEY
+        )
 
     def test_uppercase_hexadecimal_is_a_client_key_too(self):
         key = VALID_CLIENT_KEY.upper()
 
-        assert self._make(key).hue_client_key == key
+        assert self._make(key).hue_client_key == SecretStr(key)
 
     def test_a_newline_copied_along_from_the_setup_output_is_stripped(self):
-        assert self._make(f" {VALID_CLIENT_KEY}\n").hue_client_key == VALID_CLIENT_KEY
+        assert self._make(f" {VALID_CLIENT_KEY}\n").hue_client_key == SecretStr(
+            VALID_CLIENT_KEY
+        )
 
     def test_a_truncated_key_is_refused(self):
         with pytest.raises(ValidationError, match="32 hexadecimal characters"):
@@ -119,6 +123,20 @@ class TestHueClientKeyValidation:
         assert credentials.hue_client_key is None
 
 
+class TestSecretMasking:
+    @pytest.mark.parametrize(
+        "rendered", [repr, str, HueBridgeCredentials.model_dump_json]
+    )
+    def test_rendered_credentials_hide_both_keys(self, rendered):
+        credentials = load_credentials(VALID_IP, VALID_APP_KEY, VALID_CLIENT_KEY)
+
+        text = rendered(credentials)
+
+        assert VALID_IP in text
+        assert VALID_APP_KEY not in text
+        assert VALID_CLIENT_KEY not in text
+
+
 class TestCredentialSources:
     def test_blank_client_key_in_dotenv_is_optional(
         self, without_stored_credentials, tmp_path
@@ -132,7 +150,7 @@ class TestCredentialSources:
 
     @pytest.mark.parametrize(
         "source, expected_client_key",
-        [("environment", None), ("dotenv", VALID_CLIENT_KEY)],
+        [("environment", None), ("dotenv", SecretStr(VALID_CLIENT_KEY))],
     )
     @pytest.mark.parametrize("explicit_ip", [True, False])
     def test_partial_sources_are_merged_before_validation(
@@ -161,7 +179,7 @@ class TestCredentialSources:
             else load_credentials(app_key=VALID_APP_KEY)
         )
         assert credentials.hue_bridge_ip == VALID_IP
-        assert credentials.hue_app_key == VALID_APP_KEY
+        assert credentials.hue_app_key == SecretStr(VALID_APP_KEY)
         assert credentials.hue_client_key == expected_client_key
 
     def test_explicit_values_override_invalid_stored_values(
@@ -198,7 +216,7 @@ class TestCredentialSources:
         credentials = load_credentials()
 
         assert credentials.hue_bridge_ip == OTHER_IP
-        assert credentials.hue_app_key == OTHER_APP_KEY
+        assert credentials.hue_app_key == SecretStr(OTHER_APP_KEY)
 
     def test_environment_overrides_the_dotenv_file(self, tmp_path, monkeypatch):
         (tmp_path / ".env").write_text(
@@ -212,7 +230,7 @@ class TestCredentialSources:
         credentials = load_credentials()
 
         assert credentials.hue_bridge_ip == VALID_IP
-        assert credentials.hue_app_key == VALID_APP_KEY
+        assert credentials.hue_app_key == SecretStr(VALID_APP_KEY)
 
     def test_the_stored_client_key_survives_an_explicit_bridge_ip(self, monkeypatch):
         monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
@@ -222,7 +240,7 @@ class TestCredentialSources:
         credentials = load_credentials(bridge_ip=OTHER_IP)
 
         assert credentials.hue_bridge_ip == OTHER_IP
-        assert credentials.hue_client_key == VALID_CLIENT_KEY
+        assert credentials.hue_client_key == SecretStr(VALID_CLIENT_KEY)
 
     def test_an_explicit_client_key_wins_over_the_stored_one(self, monkeypatch):
         monkeypatch.setenv("HUE_BRIDGE_IP", VALID_IP)
@@ -231,14 +249,14 @@ class TestCredentialSources:
 
         credentials = load_credentials(client_key=OTHER_CLIENT_KEY)
 
-        assert credentials.hue_client_key == OTHER_CLIENT_KEY
+        assert credentials.hue_client_key == SecretStr(OTHER_CLIENT_KEY)
 
     def test_explicit_credentials_carry_a_client_key_without_an_environment(
         self, without_stored_credentials
     ):
         credentials = load_credentials(VALID_IP, VALID_APP_KEY, VALID_CLIENT_KEY)
 
-        assert credentials.hue_client_key == VALID_CLIENT_KEY
+        assert credentials.hue_client_key == SecretStr(VALID_CLIENT_KEY)
 
 
 class TestMissingCredentials:
@@ -263,4 +281,4 @@ class TestMissingCredentials:
         credentials = load_credentials(VALID_IP, VALID_APP_KEY)
 
         assert credentials.hue_bridge_ip == VALID_IP
-        assert credentials.hue_app_key == VALID_APP_KEY
+        assert credentials.hue_app_key == SecretStr(VALID_APP_KEY)

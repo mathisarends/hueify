@@ -72,10 +72,12 @@ class EntertainmentStream:
         self, clip: ClipClient, area_id: UUID, *, rate: int = DEFAULT_RATE
     ) -> None:
         _validate_rate(rate)
-        if clip.credentials.hue_client_key is None:
+        client_key = clip.credentials.hue_client_key
+        if client_key is None:
             raise MissingCredentialsError(_MISSING_CLIENT_KEY_MESSAGE)
 
         self._clip = clip
+        self._client_key = client_key
         self._area_id = area_id
         self._rate = rate
 
@@ -198,8 +200,8 @@ class EntertainmentStream:
             await self._claim_area()
             self._connection = await connection_type.connect(
                 credentials.hue_bridge_ip,
-                credentials.hue_app_key,
-                str(credentials.hue_client_key),
+                credentials.hue_app_key.get_secret_value(),
+                self._client_key.get_secret_value(),
                 on_retry=self._report_retry,
             )
         except BaseException as error:
