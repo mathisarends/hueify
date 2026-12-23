@@ -26,9 +26,12 @@ from hueify import (
 )
 from hueify.clip import ClipClient
 from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment import MAX_RATE, Frame
-from hueify.entertainment import dtls as dtls_module
-from hueify.entertainment import stream as stream_module
+from hueify.entertainment import (
+    MAX_RATE,
+    Frame,
+    dtls as dtls_module,
+    stream as stream_module,
+)
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from tests.entertainment.bridge import APP_KEY, CLIENT_KEY, FakeBridge

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.34.0/smelt.schema.json
 version: 4
-extends: [pkg:house_policy/base.yml]
+extends: [smelt.base.yml]
 
 project:
   source_roots: [.]

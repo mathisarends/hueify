@@ -211,7 +211,7 @@ class EntertainmentStream:
             try:
                 async with asyncio.timeout(_ROLLBACK_SECONDS):
                     await self._release_area()
-            except Exception as release_error:
+            except Exception as release_error:  # noqa: BLE001 -- the note keeps it
                 reason = str(release_error) or type(release_error).__name__
                 error.add_note(f"Could not release entertainment area: {reason}")
             raise
@@ -356,7 +356,9 @@ def _validate_rate(rate: int) -> None:
 
 def _dtls_connection() -> type[DtlsPskConnection]:
     try:
-        from hueify.entertainment.dtls import DtlsPskConnection
+        from hueify.entertainment.dtls import (  # noqa: PLC0415 -- optional extra
+            DtlsPskConnection,
+        )
     except ImportError as error:
         raise MissingDependencyError(
             "Entertainment streaming needs the DTLS support of the optional "

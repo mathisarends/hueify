@@ -5,8 +5,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from uuid import UUID
 
-from hueify.clip import ClipClient, Endpoint, ResourceId
-from hueify.clip import models as m
+from hueify.clip import ClipClient, Endpoint, ResourceId, models as m
 from hueify.errors import AmbiguousResourceError, ResourceNotFoundError
 from hueify.handles.calls import results
 from hueify.handles.handle import Handle

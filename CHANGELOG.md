@@ -42,7 +42,9 @@ start a new Unreleased section.
 
 - Upgrade to Smelt 0.34.0. Hueify now also rejects `contextlib.suppress(Exception)`,
   `model_copy(update=...)` where `copy.replace` works, and optional collection parameters
-  that treat `None` like an empty collection.
+  that treat `None` like an empty collection. The shared settings are checked in as
+  `smelt.base.yml` and `ruff.base.toml`, and CI runs them through the shared `style.yml`
+  workflow. After an upgrade, run `uv run --locked house-policy sync`.
 - Upgrade to Smelt 0.33.0, which accepts the name `.pre-commit-config.yaml`, so its exception
   is gone. Hueify now also rejects settings fields that hold an app key or client key as a
   plain string, tests that import another test module, and methods that name their own class

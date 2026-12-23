@@ -1,0 +1,43 @@
+# House Policy 0.34.0. `house-policy sync` writes this file.
+# Deviations belong in [tool.ruff] in pyproject.toml.
+
+# Shared Ruff settings for the maintainer's Python projects.
+# A project extends this file and adds deviations with extend-select, ignore and
+# extend-per-file-ignores. Its own select would replace the whole list below.
+
+line-length = 88
+
+[lint]
+select = [
+    "ARG",     # unused arguments
+    "ASYNC",   # blocking calls and mistakes in async code
+    "B",       # likely bugs
+    "BLE",     # except Exception without raise or a logged traceback
+    "C4",      # comprehensions
+    "C90",     # cyclomatic complexity
+    "DTZ",     # datetimes without a time zone
+    "E",       # pycodestyle
+    "F",       # Pyflakes
+    "FBT",     # boolean positional arguments
+    "G",       # logging format strings
+    "I",       # import order
+    "LOG",     # logging mistakes
+    "PERF",    # slow loops
+    "PIE",     # redundant code
+    "PLC0415", # imports inside functions
+    "PLR0911", # too many return statements
+    "PLR0912", # too many branches
+    "PLR0915", # too many statements
+    "PTH",     # os.path instead of pathlib
+    "RET",     # return statements
+    "RSE102",  # raise Error() without arguments
+    "RUF",     # Ruff's own checks
+    "SIM",     # simplifications
+    "UP",      # outdated syntax for the minimum Python version
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["ARG", "E501"]
+
+[lint.isort]
+combine-as-imports = true

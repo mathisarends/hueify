@@ -1,5 +1,4 @@
-from hueify.clip import ClipClient, Endpoint
-from hueify.clip import models as m
+from hueify.clip import ClipClient, Endpoint, models as m
 from hueify.entertainment.stream import DEFAULT_RATE, EntertainmentStream
 from hueify.handles import ModelCollection, ModelHandle
 

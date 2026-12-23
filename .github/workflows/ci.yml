@@ -11,6 +11,9 @@ permissions:
   contents: read
 
 jobs:
+  style:
+    uses: mathisarends/smelt/.github/workflows/style.yml@v0.34.0
+
   test:
     runs-on: ubuntu-latest
 
@@ -28,15 +31,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked --group dev --extra entertainment
-
-      - name: Run ruff linter
-        run: uv run --no-sync ruff check .
-
-      - name: Run ruff formatter check
-        run: uv run --no-sync ruff format --check .
-
-      - name: Check architecture and test quality with Smelt
-        run: uv run --no-sync smelt check --fail-on warning --format github
 
       - name: Type-check the package, its examples and the typed tests
         run: uv run --no-sync ty check

@@ -1,5 +1,4 @@
-from hueify.clip import ClipClient, WritableEndpoint
-from hueify.clip import models as m
+from hueify.clip import ClipClient, WritableEndpoint, models as m
 from hueify.handles import ModelCollection, ModelHandle, write
 
 

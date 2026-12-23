@@ -37,23 +37,20 @@ house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.34.0",
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.ruff]
+extend = "ruff.base.toml"
+
 [tool.ruff.lint]
-select = ["E","F","I","UP","B","SIM","PL","RUF","C90"]
+extend-select = ["PL"]
 ignore = [
-  "E501",     # line too long
-  "E402",     # imports not at top of file
-  "PLC0415",  # import should be at top-level
+  "PLR0913",  # Smelt limits positional and constructor parameters
   "PLR2004",  # magic values
-  "PLR0911",  # too many return statements
-  "PLR0912",  # too many branches
-  "PLR0913",  # too many arguments
-  "PLR0915",  # too many statements
-  "C901",     # function too complex
-  "RUF006",   # create_task return value not stored
-  "PLW0603",  # global statement
-  "PLW2901",  # loop variable overwritten
-  "RUF001",   # en dash, etc.
-  "UP046",    # derive from generic base class
+]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = [
+  "ASYNC110",  # Smelt asks for a deadline around polling loops instead
+  "FBT",       # pytest passes parametrized values by name
 ]
 
 [tool.ty.src]
