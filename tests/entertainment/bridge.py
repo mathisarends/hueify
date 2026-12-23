@@ -75,8 +75,10 @@ class FakeBridge(asyncio.DatagramProtocol):
         with closing(transport):
             yield transport.get_extra_info("socket").getsockname()[1]
 
-    async def wait_for_frames(self, count: int, timeout: float = 2.0) -> list[bytes]:
-        async with asyncio.timeout(timeout):
+    async def wait_for_frames(
+        self, count: int, timeout_seconds: float = 2.0
+    ) -> list[bytes]:
+        async with asyncio.timeout(timeout_seconds):
             while len(self.frames) < count:
                 self.frame_received.clear()
                 await self.frame_received.wait()

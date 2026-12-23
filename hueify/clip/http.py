@@ -39,8 +39,8 @@ class HttpClient:
         self,
         credentials: HueBridgeCredentials,
         timeout: float | httpx2.Timeout | None = 10.0,
-        verify_ssl: bool | ssl.SSLContext = False,
         *,
+        verify_ssl: bool | ssl.SSLContext = False,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._bridge_url = f"https://{credentials.hue_bridge_ip}"

@@ -30,8 +30,9 @@ def credentials_for(bridge_address: str) -> HueBridgeCredentials:
 @pytest.fixture
 def bridge_tls(tmp_path: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     x509 = pytest.importorskip("cryptography.x509")
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
+    hashes = pytest.importorskip("cryptography.hazmat.primitives.hashes")
+    serialization = pytest.importorskip("cryptography.hazmat.primitives.serialization")
+    ec = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.ec")
 
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, BRIDGE_IP)])

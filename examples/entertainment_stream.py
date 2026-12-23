@@ -32,13 +32,15 @@ async def main() -> None:
         state = await area.read()
         if state.is_streaming:
             print(
-                f"{HUE_APP_ENTERTAINMENT_AREA} is already being streamed to by another application."
+                f"{HUE_APP_ENTERTAINMENT_AREA} is already being streamed to "
+                "by another application."
             )
             return
 
         async with area.stream() as stream:
             print(
-                f"Streaming to {HUE_APP_ENTERTAINMENT_AREA}, {len(stream.channels)} channels."
+                f"Streaming to {HUE_APP_ENTERTAINMENT_AREA}, "
+                f"{len(stream.channels)} channels."
             )
 
             await push_colors_between_frames(stream)

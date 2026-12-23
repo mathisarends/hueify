@@ -7,7 +7,7 @@ import struct
 import time
 from collections.abc import Callable
 from enum import IntEnum
-from typing import Self
+from typing import Self, override
 
 from hueify.clip import HandshakePhase
 from hueify.entertainment.crypto import (
@@ -256,8 +256,8 @@ class DtlsPskConnection:
                             continue
                         if finished.body != expected:
                             raise EntertainmentAuthenticationError(
-                                "The bridge finished the DTLS handshake with a different "
-                                "client key than the one hueify used"
+                                "The bridge finished the DTLS handshake with a "
+                                "different client key than the one hueify used"
                             )
                         return
             except TimeoutError:
@@ -309,7 +309,7 @@ class DtlsPskConnection:
             self._on_retry(phase, attempt, _FLIGHT_ATTEMPTS - 1)
 
     def _send_handshake(
-        self, message_type: HandshakeType, body: bytes, transcript: bool = True
+        self, message_type: HandshakeType, body: bytes, *, transcript: bool = True
     ) -> bytes:
         length = len(body).to_bytes(3, "big")
         header = struct.pack(
@@ -391,10 +391,16 @@ class DtlsPskConnection:
                         raise _alert_error(fragment)
         except asyncio.CancelledError:
             raise
-        except Exception as error:
-            self._error = error
-            self._closed = True
+        except EntertainmentError as error:
+            self._fail(error)
             logger.info("The bridge ended the entertainment stream: %s", error)
+        except Exception as error:
+            self._fail(error)
+            logger.exception("Watching the entertainment stream failed unexpectedly")
+
+    def _fail(self, error: Exception) -> None:
+        self._error = error
+        self._closed = True
 
     def _unprotect(self, record: Record) -> bytes | None:
         if record.epoch == 0:
@@ -429,6 +435,7 @@ class _Datagrams(asyncio.DatagramProtocol):
             )
         return datagram
 
+    @override
     def datagram_received(self, data: bytes, addr: object) -> None:
         self._received.put_nowait(data)
 
