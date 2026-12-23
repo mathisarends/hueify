@@ -26,9 +26,12 @@ from hueify import (
 )
 from hueify.clip import ClipClient
 from hueify.credentials import HueBridgeCredentials
-from hueify.entertainment import MAX_RATE
-from hueify.entertainment import dtls as dtls_module
-from hueify.entertainment import stream as stream_module
+from hueify.entertainment import (
+    MAX_RATE,
+    Frame,
+    dtls as dtls_module,
+    stream as stream_module,
+)
 from hueify.entertainment.dtls import DtlsPskConnection
 from hueify.entertainment.protocol import HEADER_LENGTH, frame_length
 from tests.entertainment.bridge import APP_KEY, CLIENT_KEY, FakeBridge
@@ -57,7 +60,7 @@ AREA = {
 
 @dataclass(slots=True)
 class FakeArea:
-    status: str | None = "inactive"
+    status: str | dict[str, str] | None = "inactive"
     reads: int = 0
     actions: list[str] = field(default_factory=list)
     rejections: dict[str, list[str | httpx2.RequestError]] = field(default_factory=dict)
@@ -897,6 +900,43 @@ class TestFailures:
         await stream.close()
         await stream.close()
         assert area.actions == ["start", "stop", "stop"]
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_area_does_not_hide_the_rejected_release(
+        self, area: FakeArea, clip: ClipClient, dtls: FakeDtls
+    ) -> None:
+        area.rejections["stop"] = ["stop rejected"]
+        stream = make_stream(clip)
+        await stream.open()
+        area.status = {"not": "a status"}
+
+        with pytest.raises(BridgeError, match="stop rejected"):
+            await stream.close()
+
+        assert area.reads == 2
+
+    @pytest.mark.asyncio
+    async def test_a_failing_source_is_logged_with_its_traceback_and_still_closes(
+        self,
+        area: FakeArea,
+        clip: ClipClient,
+        connection: FakeConnection,
+        dtls: FakeDtls,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        failure = LookupError("no color left")
+
+        def render(frame: Frame, tick: Tick) -> None:
+            raise failure
+
+        async with asyncio.timeout(1), make_stream(clip) as stream:
+            with pytest.raises(LookupError) as caught:
+                await stream.run(render)
+
+        assert caught.value is failure
+        assert connection.closed
+        assert area.actions == ["start", "stop"]
+        assert [record.exc_info[1] for record in caplog.records] == [failure]
 
     @pytest.mark.asyncio
     async def test_transport_failure_closes_locally_and_can_retry_release(

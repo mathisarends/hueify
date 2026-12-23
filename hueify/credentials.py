@@ -52,7 +52,8 @@ class HueBridgeCredentials(BaseSettings):
                 num = int(part)
                 if not _IP_ADDRESS_PART_MIN <= num <= _IP_ADDRESS_PART_MAX:
                     raise ValueError(
-                        f"IP address part must be between {_IP_ADDRESS_PART_MIN}-{_IP_ADDRESS_PART_MAX}, got {num}"
+                        "IP address part must be between "
+                        f"{_IP_ADDRESS_PART_MIN}-{_IP_ADDRESS_PART_MAX}, got {num}"
                     )
         except ValueError as e:
             if "invalid literal" in str(e):

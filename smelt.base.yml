@@ -1,0 +1,163 @@
+# House Policy 0.34.0. `house-policy sync` writes this file.
+# Deviations belong in smelt.yml.
+
+# Shared conventions and rule settings for the maintainer's Python projects.
+# A project extends this file and adds its own roots, test layout, layers,
+# packages and error base; its own entries win.
+# Every rule reports an error. Rules that a declared policy enables at error,
+# such as architecture/forbidden-layer-dependency, need no entry here.
+
+style:
+  # Code explains itself. Only license headers, tool directives and the contracts
+  # of Protocols and abstract classes are written as prose.
+  comments: forbid
+  docstrings: interfaces
+  module_docstrings: forbid
+  attribute_docstring_readers: []
+  dataclass_options: [frozen, slots]
+  file_naming: {yaml_extension: yml}
+  forbidden_class_affixes: [Base, Abstract, Impl]
+  forbidden_names: [utils, util, helpers, helper, common, misc, shared, stuff]
+  future_annotations: when-needed
+  imports: {style: relative, max_relative_level: 1}
+  module_logger_name: logger
+  ordering: {constants_first: true}
+  private_modules: forbid
+  reexports: all
+  str_enum_values: explicit
+  type_dispatch: {style: match, min_branches: 2}
+
+architecture:
+  default_third_party: deny
+  import_graph:
+    cycles: [modules]
+
+rules:
+  api/deep-reexport: error
+  api/foreign-reexport: error
+  api/misplaced-dunder-all: error
+  api/prefer-facade-import: error
+  api/reexport-convention: error
+  api/reexport-only-module: error
+  architecture/import-cycle: error
+  architecture/unclassified-module: error
+  architecture/uncovered-source: error
+  complexity/duplicate-function: error
+  complexity/duplicate-parameter-group: error
+  complexity/excess-attribute-depth: error
+  complexity/excess-boolean-nesting: error
+  complexity/excess-boolean-terms: error
+  complexity/excess-comprehension-steps: {severity: error, max: 1}
+  complexity/excess-constructor-decisions: {severity: error, max: 2}
+  complexity/excess-constructor-parameters: error
+  complexity/excess-module-imports: {severity: error, max: 10}
+  complexity/excess-positional-parameters: {severity: error, max: 3}
+  complexity/excess-private-definitions: {severity: error, max: 12}
+  complexity/forbidden-generator-unpacking: error
+  complexity/forbidden-nested-conditional: error
+  complexity/inline-call-argument: error
+  complexity/inline-constructor-receiver: error
+  complexity/repeated-numeric-factor: error
+  complexity/unused-definition: error
+  docs/excess-instruction-words: {severity: error, max: 250}
+  idioms/bundled-instance-assignment: error
+  idioms/conditional-dict-unpacking: error
+  idioms/duplicate-narrowing-assert: error
+  idioms/fallback-on-falsy-value: error
+  idioms/forbidden-broad-suppress: error
+  idioms/inline-dict-lookup: error
+  idioms/loop-invariant-collection: error
+  idioms/prefer-callable-instance: error
+  idioms/prefer-explicit-else: error
+  idioms/prefer-match-type-dispatch: error
+  idioms/redundant-getattr: error
+  idioms/redundant-name-alias: error
+  layout/callee-before-caller: error
+  layout/definition-order: error
+  layout/duplicate-module-prefix: error
+  layout/excess-module-name-parts: error
+  layout/misplaced-module-logger: error
+  layout/misplaced-private-constant: error
+  layout/misplaced-static-helper: error
+  layout/missing-interface-docstring: error
+  layout/redundant-comment: error
+  layout/redundant-module-name: error
+  meta/missing-rule-policy: error
+  meta/missing-tool-suppression-reason: error
+  meta/resolved-debt: error
+  meta/uncovered-package-facade: error
+  meta/unused-allowance: error
+  meta/unused-suppression: error
+  modeling/anonymous-dict-return: error
+  modeling/anonymous-tuple-record: error
+  modeling/dataclass-field-mutation: error
+  modeling/duplicate-class-name: error
+  modeling/duplicate-str-enum: error
+  modeling/excess-literal-key-lookups: error
+  modeling/forbidden-class-affix: error
+  modeling/implicit-duration-unit: error
+  modeling/missing-dataclass-option: error
+  modeling/mutable-field-in-frozen-dataclass: error
+  modeling/mutually-exclusive-boolean-parameters: error
+  modeling/parallel-mapping-fields: error
+  modeling/parallel-record-fields: error
+  modeling/prefer-error-name: error
+  modeling/prefer-str-enum-alias: error
+  modeling/prefer-str-enum-discriminator: error
+  modeling/prefer-str-enum-dispatch: error
+  modeling/redundant-str-enum-value: error
+  modeling/str-enum-value-convention: error
+  tests/bundled-exception-cases: error
+  tests/duplicate-test-double: error
+  tests/echoed-expectation: error
+  tests/elapsed-time-assertion: error
+  tests/excess-patches: {severity: error, max: 2}
+  tests/fixture-shadowing: error
+  tests/forbidden-test-import: error
+  tests/independent-case-loop: {severity: error, exception_loops: true}
+  tests/inline-cleanup: error
+  tests/missing-await-assertion: error
+  tests/missing-case-id: {severity: error, max_string_length: 100}
+  tests/missing-mock-spec: error
+  tests/missing-outcome-check: error
+  tests/missing-skip-reason: error
+  tests/nondeterministic-data: error
+  tests/opaque-assertion: error
+  tests/parameter-dependent-branch: {severity: error, expected_values: true}
+  tests/private-access: error
+  tests/real-time-wait: error
+  tests/redundant-parametrization: error
+  tests/string-patch-target: error
+  tests/stubbed-subject: error
+  tests/unbounded-wait: {severity: error, polling_loops: true}
+  tests/vacuous-assertion: error
+  typing/deprecated-async-contextmanager-return: error
+  typing/duplicate-annotated-type: error
+  typing/duplicate-literal-type: error
+  typing/implicit-keyword-contract: error
+  typing/literal-duplicates-enum: error
+  typing/prefer-inline-type-parameters: error
+  typing/prefer-named-mapping-key: error
+  typing/prefer-narrow-string-parameter: error
+  typing/prefer-self-return: error
+  typing/prefer-unquoted-annotations: error
+  typing/redundant-future-annotations: error
+  typing/redundant-optional-collection: error
+  typing/untyped-dict-field: error
+  typing/untyped-dict-return: error
+  visibility/foreign-private-access: error
+  visibility/prefer-private-symbol: error
+  visibility/redundant-private-delegate: error
+
+  # Library checks apply only where the library is imported.
+  dishka/redundant-provider: error
+  fastapi-canon/contract-in-router: error
+  fastapi-canon/prefer-empty-response: error
+  fastapi/missing-route-contract: error
+  fastapi/redundant-router-name: error
+  pydantic/forbidden-settings-default: error
+  pydantic/mutable-field-in-frozen-model: error
+  pydantic/prefer-copy-replace: error
+  pydantic/prefer-model: error
+  pydantic/prefer-secret-type: error
+  pydantic/type-adapter-naming-convention: error

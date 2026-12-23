@@ -4,8 +4,7 @@ import builtins
 from collections.abc import Awaitable, Callable, Sequence
 from uuid import UUID
 
-from hueify.clip import ClipClient, Watch
-from hueify.clip import models as m
+from hueify.clip import ClipClient, Watch, models as m
 from hueify.handles import Collection, Selection, exact_match, results
 from hueify.lights.light import Light
 from hueify.lights.state import LightState

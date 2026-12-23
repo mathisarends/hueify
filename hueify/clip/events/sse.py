@@ -110,7 +110,7 @@ class ServerSentEventStream:
         try:
             messages = _EVENT_MESSAGES_ADAPTER.validate_json(sse.data)
         except ValidationError as error:
-            logger.warning(f"Failed to parse SSE payload: {error}")
+            logger.warning("Failed to parse SSE payload: %s", error)
             return
 
         for raw_message in messages:

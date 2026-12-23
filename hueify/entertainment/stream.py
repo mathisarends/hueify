@@ -11,6 +11,8 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Self
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from hueify.clip import ClipClient, HandshakePhase, RetryEvent
 from hueify.clip.models import (
     EntertainmentChannel,
@@ -26,6 +28,7 @@ from hueify.errors import (
     AuthenticationError,
     BridgeError,
     EntertainmentError,
+    HueifyError,
     MissingCredentialsError,
     MissingDependencyError,
     ResourceNotFoundError,
@@ -208,7 +211,7 @@ class EntertainmentStream:
             try:
                 async with asyncio.timeout(_ROLLBACK_SECONDS):
                     await self._release_area()
-            except Exception as release_error:
+            except Exception as release_error:  # noqa: BLE001 -- the note keeps it
                 reason = str(release_error) or type(release_error).__name__
                 error.add_note(f"Could not release entertainment area: {reason}")
             raise
@@ -240,8 +243,7 @@ class EntertainmentStream:
             raise
         except Exception as error:
             self._error = error
-            logger.warning("The entertainment stream stopped sending: %s", error)
-            raise
+            logger.exception("The entertainment stream stopped sending")
 
     async def _send_frames_forever(self) -> None:
         assert self._connection is not None
@@ -301,7 +303,7 @@ class EntertainmentStream:
         self._claim = _Claim.NONE
 
     async def _bridge_reports_area_released(self) -> bool:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(HueifyError, ValidationError):
             area = await single(self._clip.entertainment.get(self._area_id))
             return area.status == StreamingStatus.INACTIVE
         return False
@@ -326,7 +328,7 @@ class EntertainmentStream:
         if self._sender is None:
             return
         self._sender.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
+        with contextlib.suppress(asyncio.CancelledError):
             await self._sender
         self._sender = None
         self._render = None
@@ -354,7 +356,9 @@ def _validate_rate(rate: int) -> None:
 
 def _dtls_connection() -> type[DtlsPskConnection]:
     try:
-        from hueify.entertainment.dtls import DtlsPskConnection
+        from hueify.entertainment.dtls import (  # noqa: PLC0415 -- optional extra
+            DtlsPskConnection,
+        )
     except ImportError as error:
         raise MissingDependencyError(
             "Entertainment streaming needs the DTLS support of the optional "

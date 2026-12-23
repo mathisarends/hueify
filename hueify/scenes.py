@@ -3,8 +3,7 @@ from __future__ import annotations
 import builtins
 from uuid import UUID
 
-from hueify.clip import ClipClient, WritableEndpoint
-from hueify.clip import models as m
+from hueify.clip import ClipClient, WritableEndpoint, models as m
 from hueify.duration import Duration, to_milliseconds
 from hueify.handles import ModelCollection, ModelHandle, Selection, results, write
 

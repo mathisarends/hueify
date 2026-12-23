@@ -4,8 +4,7 @@ import builtins
 from abc import abstractmethod
 from uuid import UUID
 
-from hueify.clip import ClipClient, Endpoint, WritableEndpoint
-from hueify.clip import models as m
+from hueify.clip import ClipClient, Endpoint, WritableEndpoint, models as m
 from hueify.handles import (
     Collection,
     Handle,

@@ -5,8 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from hueify import Hue
-from hueify.clip import Endpoint
-from hueify.clip import models as m
+from hueify.clip import Endpoint, models as m
 from tests.clip.contract import (
     KINDS,
     OWNER_ID,

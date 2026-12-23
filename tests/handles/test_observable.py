@@ -121,7 +121,7 @@ async def test_a_failing_consumer_reaches_its_owner_and_spares_the_client(
 
     async def watch_lights() -> None:
         async for change in streaming_hue.lights.watch():
-            handled.append(change.id)
+            handled.append(change.id)  # noqa: PERF401 -- filled while the watch runs
 
     async def watch_buttons() -> None:
         async for _ in streaming_hue.buttons.watch():

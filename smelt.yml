@@ -1,6 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.33.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.34.0/smelt.schema.json
 version: 4
-extends: [pkg:house_policy/base.yml]
+extends: [smelt.base.yml]
 
 project:
   source_roots: [.]
@@ -62,7 +62,7 @@ architecture:
     entertainment:
       modules: [hueify.entertainment]
       may_depend_on: [handles, clip, models, values]
-      third_party: {allow: [cryptography]}
+      third_party: {allow: [cryptography, pydantic]}
     client:
       modules: [hueify.client]
       may_depend_on: [lights, groups, scenes, devices, entertainment, clip, credentials]

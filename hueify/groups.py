@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from typing import Self
 from uuid import UUID
 
-from hueify.clip import ClipClient, Endpoint, ResourceId
-from hueify.clip import models as m
+from hueify.clip import ClipClient, Endpoint, ResourceId, models as m
 from hueify.color import Color
 from hueify.duration import Duration
 from hueify.errors import ResourceNotFoundError, UnsupportedCapabilityError

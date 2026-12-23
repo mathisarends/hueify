@@ -31,12 +31,20 @@ start a new Unreleased section.
 - Share an HTTP/2 connection between REST requests and the event stream by default.
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.
+- When a source or the connection makes an entertainment stream stop sending, the log
+  record has the level `ERROR` and includes the traceback. `stream.error` and `wait_closed()`
+  keep reporting the error.
 - Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
 - Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
   The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
 
 ### Development
 
+- Upgrade to Smelt 0.34.0. Hueify now also rejects `contextlib.suppress(Exception)`,
+  `model_copy(update=...)` where `copy.replace` works, and optional collection parameters
+  that treat `None` like an empty collection. The shared settings are checked in as
+  `smelt.base.yml` and `ruff.base.toml`, and CI runs them through the shared `style.yml`
+  workflow. After an upgrade, run `uv run --locked house-policy sync`.
 - Upgrade to Smelt 0.33.0, which accepts the name `.pre-commit-config.yaml`, so its exception
   is gone. Hueify now also rejects settings fields that hold an app key or client key as a
   plain string, tests that import another test module, and methods that name their own class

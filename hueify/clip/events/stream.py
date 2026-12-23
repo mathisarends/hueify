@@ -220,17 +220,17 @@ class EventStream:
                     "No data for %.0fs, reconnecting", self._policy.read_timeout_seconds
                 )
                 return True
-            self._record_failure(error)
+            self._record_connection_loss(error)
+        except httpx2.HTTPError as error:
+            self._record_connection_loss(error)
         except Exception as error:
-            self._record_failure(error)
+            self._last_error = error
+            logger.exception("Event stream failed unexpectedly")
         return False
 
-    def _record_failure(self, error: Exception) -> None:
+    def _record_connection_loss(self, error: httpx2.HTTPError) -> None:
         self._last_error = error
-        if isinstance(error, httpx2.HTTPError):
-            logger.warning("Event stream connection lost: %s", error)
-        else:
-            logger.error("Event stream failed unexpectedly", exc_info=error)
+        logger.warning("Event stream connection lost: %s", error)
 
     def _record_recovery(self) -> None:
         self._last_error = None
