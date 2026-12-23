@@ -62,7 +62,7 @@ architecture:
     entertainment:
       modules: [hueify.entertainment]
       may_depend_on: [handles, clip, models, values]
-      third_party: {allow: [cryptography]}
+      third_party: {allow: [cryptography, pydantic]}
     client:
       modules: [hueify.client]
       may_depend_on: [lights, groups, scenes, devices, entertainment, clip, credentials]

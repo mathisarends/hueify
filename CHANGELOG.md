@@ -31,6 +31,9 @@ start a new Unreleased section.
 - Share an HTTP/2 connection between REST requests and the event stream by default.
   Commands after an idle period can reuse the open connection and skip the TLS handshake.
   A connection error or network read timeout can interrupt both the stream and REST requests in flight.
+- When a source or the connection makes an entertainment stream stop sending, the log
+  record has the level `ERROR` and includes the traceback. `stream.error` and `wait_closed()`
+  keep reporting the error.
 - Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
 - Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
   The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
