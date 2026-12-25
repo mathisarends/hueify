@@ -48,6 +48,12 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.36.0. The shared settings moved to `.smelt/base.yml` and `.smelt/ruff.toml`,
+  and `smelt verify` checks them together with Ruff, formatting and Smelt, both in CI and in the
+  commit hook. The commit hooks now take Ruff from the lockfile.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment` and
+  `uv run --locked smelt skill install`. Use `on` and `off` instead of severities in `smelt.yml`,
+  drop `--fail-on`, and run `uv run --locked smelt policy sync` instead of `house-policy sync`.
 - Upgrade to Smelt 0.34.0. Hueify now also rejects `contextlib.suppress(Exception)`,
   `model_copy(update=...)` where `copy.replace` works, and optional collection parameters
   that treat `None` like an empty collection. The shared settings are checked in as

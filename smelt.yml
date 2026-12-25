@@ -1,6 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.34.0/smelt.schema.json
-version: 4
-extends: [smelt.base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.36.0/docs/schema/smelt.schema.json
+version: 5
+extends: [.smelt/base.yml]
 
 project:
   source_roots: [.]
@@ -26,7 +26,6 @@ architecture:
   layers:
     models:
       modules: [hueify.clip.models, hueify.errors]
-      may_depend_on: []
       third_party: {allow: [pydantic]}
     credentials:
       modules: [hueify.credentials]
@@ -105,12 +104,9 @@ style:
     namespace_types: [hueify.clip.ClipClient]
 
 rules:
-  api/excess-package-import-paths: error
-  api/missing-facade-export: error
-  modeling/prefer-domain-exception: error
-  docs/excess-instruction-words: {severity: error, max: 200}
-  docs/missing-document-budget: error
-  docs/excess-paragraph-words: {severity: error, max: 50}
+  docs/excess-instruction-words: {max: 200}
+  docs/missing-document-budget: on
+  docs/excess-paragraph-words: {max: 50}
 
 ignore:
   - rule: pydantic/forbidden-settings-default

@@ -1,10 +1,11 @@
-# House Policy 0.34.0. `house-policy sync` writes this file.
+# Smelt Policy 0.36.0. `smelt policy sync` writes this file.
 # Deviations belong in [tool.ruff] in pyproject.toml.
 
 # Shared Ruff settings for the maintainer's Python projects.
 # A project extends this file and adds deviations with extend-select, ignore and
 # extend-per-file-ignores. Its own select would replace the whole list below.
 
+required-version = ">=0.16.0"
 line-length = 88
 
 [lint]
@@ -35,9 +36,14 @@ select = [
     "SIM",     # simplifications
     "UP",      # outdated syntax for the minimum Python version
 ]
+allowed-confusables = ["×"] # 1920 × 1080 is not a mistyped letter x
 
 [lint.per-file-ignores]
-"**/tests/**" = ["ARG", "E501"]
+"../**/tests/**" = ["ARG", "E501"]
+# Pytest passes parameters by name. Smelt checks test polling for deadlines.
+# Keep boolean arguments at call sites (FBT003) and production loops visible.
+"../**/tests/**/test_*.py" = ["FBT001", "ASYNC110"]
+"../**/tests/**/*_test.py" = ["FBT001", "ASYNC110"]
 
 [lint.isort]
 combine-as-imports = true
