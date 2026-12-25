@@ -103,7 +103,7 @@ async def test_group_lookup_does_not_assume_uniqueness_when_zones_fail(
     ("resource_id", "kind"), [(UUID(int=3), Room), (str(UUID(int=5)), Zone)]
 )
 async def test_group_id_resolves_the_correct_kind(
-    hue: Hue, wire, office, downstairs, resource_id, kind
+    hue: Hue, wire, office, downstairs, *, resource_id, kind
 ) -> None:
     wire.send(office)
     wire.send(downstairs)

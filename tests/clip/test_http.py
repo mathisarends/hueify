@@ -148,6 +148,7 @@ async def test_delete_returns_typed_identifiers(
 async def test_invalid_responses_are_rejected_before_returning_data(
     http_client: HttpClient,
     respond: Mock,
+    *,
     method: str,
     status: int,
     body: bytes,

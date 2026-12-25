@@ -107,7 +107,7 @@ def test_typed_colors_pass_through_unchanged() -> None:
         (lambda: Color.from_kelvin(0), "positive kelvin"),
         (lambda: Color(ColorXY(x=0.3, y=0.4), kelvin=0), "positive kelvin"),
         (lambda: Color.from_mirek(0), "positive mirek"),
-        (lambda: Color.from_mirek(True), "positive mirek"),
+        (lambda: Color.from_mirek(mirek=True), "positive mirek"),
         (lambda: Color.from_mirek(370.5), "positive mirek"),
         (lambda: Color.from_rgb(300, 0, 0), "Invalid RGB color"),
         (lambda: Color.from_rgb(0.5, 0, 0), "must be integers"),

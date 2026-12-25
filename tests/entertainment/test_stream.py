@@ -287,6 +287,7 @@ class TestOpening:
         area: FakeArea,
         clip: ClipClient,
         monkeypatch: pytest.MonkeyPatch,
+        *,
         rejections: list[str | httpx2.RequestError],
         expected_notes: list[str],
         actions: list[str],
