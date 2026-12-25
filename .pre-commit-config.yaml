@@ -11,13 +11,6 @@ repos:
         args: ["--maxkb=1000"]
       - id: check-case-conflict
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.13.1
-    hooks:
-      - id: ruff
-        args: [--fix, --exit-non-zero-on-fix]
-      - id: ruff-format
-
   - repo: https://github.com/asottile/pyupgrade
     rev: v3.15.2
     hooks:
@@ -26,9 +19,21 @@ repos:
 
   - repo: local
     hooks:
-      - id: smelt-staged
-        name: Smelt (staged changes)
-        entry: uv run --locked smelt check --staged --fail-on warning
+      - id: ruff-fix
+        name: ruff check --fix
+        entry: uv run --frozen ruff check --fix --exit-non-zero-on-fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: smelt-verify
+        name: smelt verify
+        entry: uv run --frozen smelt verify
         language: system
         pass_filenames: false
         always_run: true

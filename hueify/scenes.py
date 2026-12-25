@@ -20,13 +20,9 @@ class Scene(ModelHandle[m.Scene, m.SceneEvent]):
         dynamic: bool = False,
     ) -> None:
         action = m.SceneAction.DYNAMIC_PALETTE if dynamic else m.SceneAction.ACTIVE
-        recall = m.SceneRecall(
-            action=action,
-            duration=None if fade is None else to_milliseconds(fade),
-            dimming=None
-            if brightness is None
-            else m.DimmingState(brightness=brightness),
-        )
+        duration = None if fade is None else to_milliseconds(fade)
+        dimming = None if brightness is None else m.DimmingState(brightness=brightness)
+        recall = m.SceneRecall(action=action, duration=duration, dimming=dimming)
         await write(self._endpoint.update(self.id, m.SceneUpdate(recall=recall)))
 
     @property

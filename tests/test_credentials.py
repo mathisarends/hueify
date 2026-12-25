@@ -155,12 +155,13 @@ class TestCredentialSources:
     @pytest.mark.parametrize("explicit_ip", [True, False])
     def test_partial_sources_are_merged_before_validation(
         self,
-        source,
-        expected_client_key,
-        explicit_ip,
         without_stored_credentials,
         monkeypatch,
         tmp_path,
+        *,
+        source,
+        expected_client_key,
+        explicit_ip,
     ):
         name, value = (
             ("HUE_APP_KEY", VALID_APP_KEY)

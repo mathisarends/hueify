@@ -99,4 +99,6 @@ _ResourceVariants = (
 )
 
 
-AnyHueResource = Annotated[_ResourceVariants, resource_discriminator(_ResourceVariants)]
+type AnyHueResource = Annotated[
+    _ResourceVariants, resource_discriminator(_ResourceVariants)
+]

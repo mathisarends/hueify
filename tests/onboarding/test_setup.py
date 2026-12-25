@@ -1,4 +1,5 @@
 import builtins
+import signal
 from unittest.mock import patch
 
 import pytest
@@ -52,6 +53,19 @@ def test_reprompts_on_invalid_choices(discover, register) -> None:
     assert credentials.hue_bridge_ip == BRIDGE_B.internalipaddress
     assert user_input.call_count == 4
     register.assert_awaited_once_with(BRIDGE_B.internalipaddress)
+
+
+def test_ctrl_c_at_the_prompt_stops_before_registering(discover, register) -> None:
+    def interrupt() -> None:
+        signal.raise_signal(signal.SIGINT)
+
+    with (
+        patch.object(builtins, "input", side_effect=interrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        setup()
+
+    register.assert_not_awaited()
 
 
 def test_setup_returns_the_discovered_and_registered_credentials(

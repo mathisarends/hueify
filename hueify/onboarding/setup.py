@@ -5,14 +5,10 @@ from hueify.onboarding import discovery, registration
 
 
 def setup() -> HueBridgeCredentials:
-    return asyncio.run(_run_setup())
-
-
-async def _run_setup() -> HueBridgeCredentials:
     print("Hue Bridge Setup\n")
 
     print("Searching for bridges on your network...")
-    bridges = await discovery.discover_bridges()
+    bridges = asyncio.run(discovery.discover_bridges())
 
     bridge = _select_bridge(bridges)
     print(f"\nUsing bridge at {bridge.internalipaddress}\n")
@@ -20,7 +16,7 @@ async def _run_setup() -> HueBridgeCredentials:
     input()
 
     print("Registering app key...")
-    app = await registration.register_app_key(bridge.internalipaddress)
+    app = asyncio.run(registration.register_app_key(bridge.internalipaddress))
 
     credentials = HueBridgeCredentials(
         hue_bridge_ip=bridge.internalipaddress,

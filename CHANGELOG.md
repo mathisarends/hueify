@@ -34,12 +34,26 @@ start a new Unreleased section.
 - When a source or the connection makes an entertainment stream stop sending, the log
   record has the level `ERROR` and includes the traceback. `stream.error` and `wait_closed()`
   keep reporting the error.
+- `AnyHueEvent` and `AnyHueResource` in `hueify.clip.models` are `type` aliases. Annotations and
+  `TypeAdapter` work as before. JSON schemas of models that use them now refer to the union
+  under `$defs`. To inspect the union at runtime, read `AnyHueEvent.__value__`.
 - Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
 - Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
   The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
 
+### Fixed
+
+- Pressing Ctrl+C while `setup()` waits for the link button stops the setup. Before, the setup
+  could still register an app key on the bridge and then exit without showing it.
+
 ### Development
 
+- Upgrade to Smelt 0.36.0. The shared settings moved to `.smelt/base.yml` and `.smelt/ruff.toml`,
+  and `smelt verify` checks them together with Ruff, formatting and Smelt, both in CI and in the
+  commit hook. The commit hooks now take Ruff from the lockfile.
+  **Breaking for local Smelt customizations.** Run `uv sync --locked --extra entertainment` and
+  `uv run --locked smelt skill install`. Use `on` and `off` instead of severities in `smelt.yml`,
+  drop `--fail-on`, and run `uv run --locked smelt policy sync` instead of `house-policy sync`.
 - Upgrade to Smelt 0.34.0. Hueify now also rejects `contextlib.suppress(Exception)`,
   `model_copy(update=...)` where `copy.replace` works, and optional collection parameters
   that treat `None` like an empty collection. The shared settings are checked in as

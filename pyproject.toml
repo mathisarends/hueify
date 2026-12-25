@@ -18,39 +18,28 @@ dev = [
     "pytest>=8.4.1,<9",
     "pytest-asyncio>=1.1.0,<2",
     "pytest-mock>=3.14.1,<4",
-    "ruff>=0.13.1",
     "pre-commit>=4.3.0",
     "pytest-cov>=7.1.0",
-    "smelt-cli==0.34.0",
-    "house-policy",
     "ty==1.4.0",
+    "smelt-cli[policy]==0.36.0",
 ]
 
 [tool.uv]
 # Older versions rewrite uv.lock in an earlier format.
 required-version = ">=0.13.6"
 
-[tool.uv.sources]
-house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.34.0", subdirectory = "policies" }
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.ruff]
-extend = "ruff.base.toml"
+extend = ".smelt/ruff.toml"
 
 [tool.ruff.lint]
 extend-select = ["PL"]
 ignore = [
   "PLR0913",  # Smelt limits positional and constructor parameters
   "PLR2004",  # magic values
-]
-
-[tool.ruff.lint.extend-per-file-ignores]
-"tests/**" = [
-  "ASYNC110",  # Smelt asks for a deadline around polling loops instead
-  "FBT",       # pytest passes parametrized values by name
 ]
 
 [tool.ty.src]
