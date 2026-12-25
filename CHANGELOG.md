@@ -38,6 +38,11 @@ start a new Unreleased section.
 - Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
   The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
 
+### Fixed
+
+- Pressing Ctrl+C while `setup()` waits for the link button stops the setup. Before, the setup
+  could still register an app key on the bridge and then exit without showing it.
+
 ### Development
 
 - Upgrade to Smelt 0.34.0. Hueify now also rejects `contextlib.suppress(Exception)`,
