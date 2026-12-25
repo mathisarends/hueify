@@ -108,7 +108,7 @@ _EventVariants = (
 )
 
 
-AnyHueEvent = Annotated[_EventVariants, resource_discriminator(_EventVariants)]
+type AnyHueEvent = Annotated[_EventVariants, resource_discriminator(_EventVariants)]
 
 
 class HueEventMessage(HueModel):

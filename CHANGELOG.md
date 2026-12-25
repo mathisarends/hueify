@@ -34,6 +34,9 @@ start a new Unreleased section.
 - When a source or the connection makes an entertainment stream stop sending, the log
   record has the level `ERROR` and includes the traceback. `stream.error` and `wait_closed()`
   keep reporting the error.
+- `AnyHueEvent` and `AnyHueResource` in `hueify.clip.models` are `type` aliases. Annotations and
+  `TypeAdapter` work as before. JSON schemas of models that use them now refer to the union
+  under `$defs`. To inspect the union at runtime, read `AnyHueEvent.__value__`.
 - Classes and functions carry no docstrings anymore, except Protocols and abstract methods.
 - Remove the `docs` folder. The README and the [examples](examples) show how to use Hueify.
   The [0.13.0 guides](https://github.com/mathisarends/hueify/tree/v0.13.0/docs/guides) stay available under their release tag.
