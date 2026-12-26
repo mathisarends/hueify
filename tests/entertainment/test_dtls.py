@@ -11,18 +11,17 @@ from hueify.entertainment.dtls import (
     ContentType,
     DtlsPskConnection,
     HandshakeType,
-    _Datagrams,  # smelt: ignore[tests/private-access] -- Inject reordered packets without relying on UDP delivery order.
 )
 from hueify.entertainment.records import (
     HANDSHAKE_HEADER_LENGTH,
     RECORD_HEADER_LENGTH,
-    parse_records,
 )
 from tests.entertainment.bridge import (
     APP_KEY,
     CLIENT_KEY,
     CLOSE_NOTIFY,
     INTERNAL_ERROR,
+    DeliverServerHello,
     FakeBridge,
     handshake_message,
     record,
@@ -36,71 +35,6 @@ LENGTH_OF_ONE_SUITE = b"\x00\x02"
 ONLY_THE_NULL_COMPRESSION_METHOD = b"\x01\x00"
 FIRST_MESSAGE_SEQ = b"\x00\x00"
 UNFRAGMENTED_OFFSET = b"\x00\x00\x00"
-
-
-class TestHandshakeOrdering:
-    def make_connection(self) -> DtlsPskConnection:
-        return DtlsPskConnection(
-            MagicMock(), _Datagrams(), APP_KEY.encode(), bytes.fromhex(CLIENT_KEY)
-        )
-
-    def test_duplicate_datagrams_do_not_change_the_transcript(self) -> None:
-        connection = self.make_connection()
-        hello = handshake_message(HandshakeType.SERVER_HELLO, 0, b"hello")
-        packet = record(ContentType.HANDSHAKE, 0, 0, hello)
-        assert connection._read_handshake(packet)
-        assert connection._read_handshake(packet) == {}
-        assert connection._transcript == hello
-
-    def test_messages_are_processed_in_sequence_across_datagrams(self) -> None:
-        connection = self.make_connection()
-        hello = handshake_message(HandshakeType.SERVER_HELLO, 0, b"hello")
-        done = handshake_message(HandshakeType.SERVER_HELLO_DONE, 1, b"")
-        assert (
-            connection._read_handshake(record(ContentType.HANDSHAKE, 0, 1, done)) == {}
-        )
-        messages = connection._read_handshake(
-            record(ContentType.HANDSHAKE, 0, 0, hello)
-        )
-        assert list(messages) == [
-            HandshakeType.SERVER_HELLO,
-            HandshakeType.SERVER_HELLO_DONE,
-        ]
-        assert connection._transcript == hello + done
-
-    @pytest.mark.asyncio
-    async def test_partial_server_flight_survives_a_retry(
-        self, impatient_handshake: None
-    ) -> None:
-        connection = self.make_connection()
-        connection._receive_message_seq = 1
-        hello = handshake_message(
-            HandshakeType.SERVER_HELLO, 1, b"\xfe\xfd" + bytes(32)
-        )
-        done = handshake_message(HandshakeType.SERVER_HELLO_DONE, 2, b"")
-        packets = [hello, hello + done]
-
-        def answer(_: bytes) -> None:
-            connection._datagrams.datagram_received(
-                record(ContentType.HANDSHAKE, 0, 0, packets.pop(0)), None
-            )
-
-        connection._transport.sendto.side_effect = answer
-        await connection._exchange_hello(bytes(32), b"cookie")
-        sent = connection._transport.sendto.call_args_list
-        first = parse_records(sent[0].args[0])[0].fragment
-        assert len(sent) == 2
-        assert parse_records(sent[1].args[0])[0].fragment == first
-        assert connection._transcript == first + hello + done
-
-    def test_plaintext_finished_is_not_accepted(self) -> None:
-        connection = self.make_connection()
-        finished = handshake_message(HandshakeType.FINISHED, 0, b"unprotected")
-        assert (
-            connection._read_handshake(record(ContentType.HANDSHAKE, 0, 0, finished))
-            == {}
-        )
-        assert connection._transcript == b""
 
 
 async def first_client_hello() -> bytes:
@@ -287,6 +221,52 @@ class TestHandshake:
     ) -> None:
         with pytest.raises(EntertainmentError):
             await DtlsPskConnection.connect("127.0.0.1", APP_KEY, CLIENT_KEY, port=1)
+
+
+def hello_twice(hello: bytes, done: bytes) -> tuple[bytes, ...]:
+    return hello, hello, done
+
+
+def done_before_hello(hello: bytes, done: bytes) -> tuple[bytes, ...]:
+    return done, hello
+
+
+def with_a_plaintext_finished(hello: bytes, done: bytes) -> tuple[bytes, ...]:
+    finished = handshake_message(HandshakeType.FINISHED, 3, b"unprotected")
+    return hello, done, record(ContentType.HANDSHAKE, 0, 9, finished)
+
+
+class TestServerHelloDelivery:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "deliver", [hello_twice, done_before_hello, with_a_plaintext_finished]
+    )
+    async def test_the_handshake_completes_without_a_retry(
+        self, deliver: DeliverServerHello
+    ) -> None:
+        bridge = FakeBridge(deliver_server_hello=deliver)
+        retried = MagicMock()
+        async with asyncio.timeout(3), bridge.listen() as port:
+            connection = await DtlsPskConnection.connect(
+                "127.0.0.1", APP_KEY, CLIENT_KEY, port=port, on_retry=retried
+            )
+            with closing(connection):
+                connection.send(b"frame")
+                assert await bridge.wait_for_frames(1) == [b"frame"]
+
+        assert bridge.client_finished_verified is True
+        retried.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_server_hello_survives_the_loss_of_its_done(
+        self, impatient_handshake: None
+    ) -> None:
+        bridge = FakeBridge(hello_dones_to_drop=1)
+        async with asyncio.timeout(3), connected(bridge) as connection:
+            connection.send(b"frame")
+            assert await bridge.wait_for_frames(1) == [b"frame"]
+
+        assert bridge.client_finished_verified is True
 
 
 class TestAfterTheHandshake:
