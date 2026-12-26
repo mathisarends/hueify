@@ -1,6 +1,6 @@
 import asyncio
 import struct
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager, closing
 
 from hueify.entertainment.crypto import (
@@ -32,6 +32,12 @@ BAD_RECORD_MAC = 20
 INTERNAL_ERROR = 80
 FATAL = 2
 
+type DeliverServerHello = Callable[[bytes, bytes], Iterable[bytes]]
+
+
+def in_order(hello: bytes, done: bytes) -> tuple[bytes, ...]:
+    return hello, done
+
 
 class FakeBridge(asyncio.DatagramProtocol):
     def __init__(
@@ -40,11 +46,16 @@ class FakeBridge(asyncio.DatagramProtocol):
         hellos_to_drop: int = 0,
         alert_after_handshake: int | None = None,
         finished_to_drop: int = 0,
+        *,
+        hello_dones_to_drop: int = 0,
+        deliver_server_hello: DeliverServerHello = in_order,
     ) -> None:
         self._psk = bytes.fromhex(client_key)
         self._hellos_to_drop = hellos_to_drop
         self._alert_after_handshake = alert_after_handshake
         self._finished_to_drop = finished_to_drop
+        self._hello_dones_to_drop = hello_dones_to_drop
+        self._deliver_server_hello = deliver_server_hello
         self.finished_sent = 0
         self._received_sequences: set[int] = set()
         self._finished_message: bytes | None = None
@@ -136,8 +147,7 @@ class FakeBridge(asyncio.DatagramProtocol):
         self._client_protection = self._keys.client_protection()
         self._server_protection = self._keys.server_protection()
 
-        self._send_handshake(HandshakeType.SERVER_HELLO, self._server_hello())
-        self._send_handshake(HandshakeType.SERVER_HELLO_DONE, b"")
+        self._send_server_hello()
 
     def _start_the_transcript_over_with(self, repeated_hello: bytes) -> None:
         self._transcript = bytearray(repeated_hello)
@@ -163,6 +173,27 @@ class FakeBridge(asyncio.DatagramProtocol):
         if self._alert_after_handshake is not None:
             self._send_alert(self._alert_after_handshake)
 
+    def _send_server_hello(self) -> None:
+        assert self._transport is not None
+        hello = self._server_flight_record(
+            HandshakeType.SERVER_HELLO, self._server_hello()
+        )
+        done = self._server_flight_record(HandshakeType.SERVER_HELLO_DONE, b"")
+        datagrams = self._deliver_server_hello(hello, done)
+        if self._hello_dones_to_drop > 0:
+            self._hello_dones_to_drop -= 1
+            datagrams = [hello]
+        for datagram in datagrams:
+            self._transport.sendto(datagram, self._peer)
+
+    def _server_flight_record(self, message_type: int, body: bytes) -> bytes:
+        message = handshake_message(message_type, self._message_seq, body)
+        datagram = record(ContentType.HANDSHAKE, 0, self._sequence, message)
+        self._transcript.extend(message)
+        self._message_seq += 1
+        self._sequence += 1
+        return datagram
+
     def _server_hello(self) -> bytes:
         return (
             DTLS_1_2
@@ -173,20 +204,8 @@ class FakeBridge(asyncio.DatagramProtocol):
         )
 
     def _send_handshake(self, message_type: int, body: bytes) -> None:
-        header = (
-            bytes([message_type])
-            + len(body).to_bytes(3, "big")
-            + self._message_seq.to_bytes(2, "big")
-            + (0).to_bytes(3, "big")
-            + len(body).to_bytes(3, "big")
-        )
-        message = header + body
+        message = handshake_message(message_type, self._message_seq, body)
         self._message_seq += 1
-        if message_type in (
-            HandshakeType.SERVER_HELLO,
-            HandshakeType.SERVER_HELLO_DONE,
-        ):
-            self._transcript.extend(message)
         self._send_record(ContentType.HANDSHAKE, message)
 
     def _send_alert(self, description: int) -> None:

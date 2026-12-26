@@ -3,9 +3,8 @@ from typing import Self
 
 from hueify.clip import ColorXY
 
-type RGBChannels[T] = tuple[
-    T, T, T
-]  # smelt: ignore[modeling/anonymous-tuple-record] -- Public tuple input.
+# smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass plain (r, g, b) tuples as colors.
+type RGBChannels[T] = tuple[T, T, T]
 type RGB = RGBChannels[int]
 type ColorLike = Color | ColorXY | RGB | str
 
