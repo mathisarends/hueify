@@ -21,7 +21,7 @@ dev = [
     "pre-commit>=4.3.0",
     "pytest-cov>=7.1.0",
     "ty==1.4.0",
-    "smelt-cli[policy]==0.36.0",
+    "smelt-cli[policy]==0.37.0",
 ]
 
 [tool.uv]

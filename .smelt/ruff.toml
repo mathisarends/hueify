@@ -1,4 +1,4 @@
-# Smelt Policy 0.36.0. `smelt policy sync` writes this file.
+# Smelt Policy 0.37.0. `smelt policy sync` writes this file.
 # Deviations belong in [tool.ruff] in pyproject.toml.
 
 # Shared Ruff settings for the maintainer's Python projects.
@@ -23,7 +23,8 @@ select = [
     "G",       # logging format strings
     "I",       # import order
     "LOG",     # logging mistakes
-    "PERF",    # slow loops
+    # Keep explicit loops for conditional mappings and partial results on stream errors.
+    "PERF101", "PERF102", "PERF203", "PERF402", "PERF403",
     "PIE",     # redundant code
     "PLC0415", # imports inside functions
     "PLR0911", # too many return statements
@@ -36,6 +37,8 @@ select = [
     "SIM",     # simplifications
     "UP",      # outdated syntax for the minimum Python version
 ]
+# A Smelt suppression includes the selector and a reason on one line.
+task-tags = ["smelt:"]
 allowed-confusables = ["×"] # 1920 × 1080 is not a mistyped letter x
 
 [lint.per-file-ignores]
@@ -44,6 +47,9 @@ allowed-confusables = ["×"] # 1920 × 1080 is not a mistyped letter x
 # Keep boolean arguments at call sites (FBT003) and production loops visible.
 "../**/tests/**/test_*.py" = ["FBT001", "ASYNC110"]
 "../**/tests/**/*_test.py" = ["FBT001", "ASYNC110"]
+
+[lint.pycodestyle]
+ignore-overlong-task-comments = true
 
 [lint.isort]
 combine-as-imports = true
