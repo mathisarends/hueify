@@ -48,6 +48,8 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.37.0. Run `uv sync --locked --extra entertainment` and
+  `uv run --locked smelt skill install`.
 - Upgrade to Smelt 0.36.0. The shared settings moved to `.smelt/base.yml` and `.smelt/ruff.toml`,
   and `smelt verify` checks them together with Ruff, formatting and Smelt, both in CI and in the
   commit hook. The commit hooks now take Ruff from the lockfile.
