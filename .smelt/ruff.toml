@@ -1,6 +1,3 @@
-# Smelt Policy 0.37.0. `smelt policy sync` writes this file.
-# Deviations belong in [tool.ruff] in pyproject.toml.
-
 # Shared Ruff settings for the maintainer's Python projects.
 # A project extends this file and adds deviations with extend-select, ignore and
 # extend-per-file-ignores. Its own select would replace the whole list below.

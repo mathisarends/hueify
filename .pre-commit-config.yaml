@@ -21,19 +21,28 @@ repos:
     hooks:
       - id: ruff-fix
         name: ruff check --fix
-        entry: uv run --frozen ruff check --fix --exit-non-zero-on-fix --force-exclude
+        entry: uv run --frozen ruff check --fix --exit-non-zero-on-fix
         language: system
-        types_or: [python, pyi]
+        pass_filenames: false
+        always_run: true
         require_serial: true
       - id: ruff-format
         name: ruff format
-        entry: uv run --frozen ruff format --force-exclude
+        entry: uv run --frozen ruff format
         language: system
-        types_or: [python, pyi]
+        pass_filenames: false
+        always_run: true
         require_serial: true
-      - id: smelt-verify
-        name: smelt verify
-        entry: uv run --frozen smelt verify
+      - id: smelt-policy
+        name: smelt policy check
+        entry: uv run --frozen smelt policy check --active
+        language: system
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+      - id: smelt
+        name: smelt check
+        entry: uv run --frozen smelt check
         language: system
         pass_filenames: false
         always_run: true
