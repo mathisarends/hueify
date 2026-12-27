@@ -1,4 +1,4 @@
-# Smelt Policy 0.37.0. `smelt policy sync` writes this file.
+# Smelt Policy 0.38.0. `smelt policy sync` writes this file.
 # Deviations belong in smelt.yml.
 
 # Shared conventions and rule settings for the maintainer's Python projects.
@@ -36,10 +36,8 @@ architecture:
     cycles: [modules]
 
 rules:
-  api/deep-reexport: on
   api/excess-package-import-paths: on
   api/foreign-reexport: on
-  api/misplaced-dunder-all: on
   api/missing-facade-export: on
   api/prefer-facade-import: on
   api/reexport-only-module: on
@@ -50,7 +48,7 @@ rules:
   complexity/duplicate-parameter-group: on
   complexity/excess-attribute-depth: on
   complexity/excess-boolean-nesting: on
-  complexity/excess-boolean-terms: {max: 3}
+  complexity/excess-boolean-terms: {max: 4}
   complexity/excess-comprehension-steps: {max: 1}
   complexity/excess-constructor-decisions: {max: 2}
   complexity/excess-constructor-parameters: on
@@ -59,7 +57,10 @@ rules:
   complexity/excess-private-definitions: {max: 12}
   complexity/forbidden-generator-unpacking: on
   complexity/forbidden-nested-conditional: on
-  complexity/inline-call-argument: on
+  complexity/inline-aggregate-argument: on
+  complexity/inline-await-argument: on
+  complexity/inline-comprehension-argument: on
+  complexity/inline-conditional-argument: on
   complexity/inline-constructor-receiver: on
   complexity/repeated-numeric-factor: on
   complexity/unused-definition: on
@@ -72,7 +73,6 @@ rules:
   idioms/forbidden-broad-suppress: on
   idioms/inline-dict-lookup: on
   idioms/loop-invariant-collection: on
-  idioms/prefer-callable-instance: on
   idioms/prefer-explicit-else: on
   idioms/redundant-getattr: on
   idioms/redundant-name-alias: on
@@ -86,6 +86,8 @@ rules:
   layout/redundant-comment: on
   layout/redundant-module-name: on
   meta/missing-tool-suppression-reason: on
+  # Import existing public names without requiring new package APIs.
+  meta/uncovered-package-facade: off
   meta/unused-allowance: on
   modeling/anonymous-dict-return: on
   modeling/anonymous-tuple-record: on
@@ -138,7 +140,6 @@ rules:
   typing/prefer-named-mapping-key: on
   typing/prefer-narrow-string-parameter: on
   typing/prefer-self-return: on
-  typing/prefer-type-statement: on
   typing/prefer-unquoted-annotations: on
   typing/redundant-optional-collection: on
   typing/untyped-dict-field: on
@@ -153,7 +154,6 @@ rules:
   fastapi-canon/prefer-empty-response: on
   fastapi/missing-route-contract: on
   fastapi/redundant-router-name: on
-  pydantic/forbidden-settings-default: on
   pydantic/mutable-field-in-frozen-model: on
   pydantic/prefer-copy-replace: on
   pydantic/prefer-model: on

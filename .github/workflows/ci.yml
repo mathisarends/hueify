@@ -30,8 +30,20 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Check the policy copies, Ruff, formatting and Smelt
-        run: uv run --frozen smelt verify --format github
+      - name: Check the policy copy
+        run: uv run --frozen smelt policy check --active
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: uv run --frozen ruff check --no-fix --no-fix-only --output-format github
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: uv run --frozen ruff format --check --output-format github
+
+      - name: Check the code with Smelt
+        if: ${{ !cancelled() }}
+        run: uv run --frozen smelt check --format github
 
   test:
     runs-on: ubuntu-latest

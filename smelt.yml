@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.37.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.38.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -109,18 +109,6 @@ rules:
   docs/excess-paragraph-words: {max: 50}
 
 ignore:
-  - rule: pydantic/forbidden-settings-default
-    paths: [hueify/credentials.py]
-    reason: Only entertainment streaming needs a client key, so it stays optional.
-  - rule: pydantic/prefer-model
-    paths: [hueify/clip/http.py]
-    reason: RawResponse names the keys of the plain JSON that hue.raw returns unvalidated.
-  - rule: idioms/prefer-callable-instance
-    paths: [hueify/handles/observable.py]
-    reason: Handles and collections inherit watch() as part of their public API.
-  - rule: idioms/prefer-callable-instance
-    paths: [hueify/clip/events/sse.py]
-    reason: One stream object resumes from its last event ID across reconnects.
   - rule: api/forbidden-module-import
     paths: [tests/entertainment/bridge.py]
     reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.
