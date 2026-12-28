@@ -48,6 +48,9 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.39.0. Hueify now also rejects nested classes and local helpers that use
+  nothing from the code around them. Run `uv sync --locked --extra entertainment` and
+  `uv run --locked smelt skill install`.
 - Upgrade to Smelt 0.38.0, which no longer has `smelt verify`. CI and the commit hooks now run
   `smelt policy check --active`, Ruff and `smelt check` separately. Ruff is a direct development
   dependency, and `.smelt/ruff.toml` belongs to Hueify instead of the Smelt Policy.
