@@ -107,6 +107,8 @@ rules:
   docs/excess-instruction-words: {max: 200}
   docs/missing-document-budget: on
   docs/excess-paragraph-words: {max: 50}
+  layout/forbidden-nested-class: on
+  layout/misplaced-local-helper: on
 
 ignore:
   - rule: api/forbidden-module-import

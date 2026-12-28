@@ -134,6 +134,11 @@ class FakeDtls:
         return self
 
 
+class _RefusingDtls:
+    async def connect(self, *args: object, **kwargs: object) -> object:
+        raise EntertainmentError("no answer")
+
+
 class VirtualTimeAsyncio:
     def __init__(self) -> None:
         self._now = 0.0
@@ -292,11 +297,7 @@ class TestOpening:
         expected_notes: list[str],
         actions: list[str],
     ) -> None:
-        class Refusing:
-            async def connect(self, *args: object, **kwargs: object) -> object:
-                raise EntertainmentError("no answer")
-
-        monkeypatch.setattr(dtls_module, "DtlsPskConnection", Refusing())
+        monkeypatch.setattr(dtls_module, "DtlsPskConnection", _RefusingDtls())
         area.rejections["stop"] = [*rejections]
 
         stream = make_stream(clip)
@@ -558,6 +559,16 @@ class TestSending:
             assert first == second
 
 
+class _PulseSource:
+    def render(self, frame, tick: Tick) -> None:
+        frame.set_all("white", brightness_fraction=0.5)
+
+
+class _AsyncSource:
+    async def render(self, frame: object, tick: Tick) -> None:
+        raise AssertionError("never awaited")
+
+
 class TestSources:
     @pytest.mark.asyncio
     async def test_a_source_paints_every_frame_at_the_rate_of_the_stream(
@@ -593,12 +604,8 @@ class TestSources:
         connection: FakeConnection,
         dtls: FakeDtls,
     ) -> None:
-        class Pulse:
-            def render(self, frame, tick: Tick) -> None:
-                frame.set_all("white", brightness_fraction=0.5)
-
         async with make_stream(clip) as stream:
-            running = asyncio.create_task(stream.run(Pulse()))
+            running = asyncio.create_task(stream.run(_PulseSource()))
             frame = await connection.next_frame()
             running.cancel()
 
@@ -683,15 +690,11 @@ class TestSources:
         async def render(frame: object, tick: Tick) -> None:
             raise AssertionError("never awaited")
 
-        class AsyncSource:
-            async def render(self, frame: object, tick: Tick) -> None:
-                raise AssertionError("never awaited")
-
         async with make_stream(clip) as stream:
             with pytest.raises(TypeError, match="must not be async"):
                 await stream.run(render)
             with pytest.raises(TypeError, match="must not be async"):
-                await stream.run(AsyncSource())
+                await stream.run(_AsyncSource())
             assert stream.sending
 
 
