@@ -1,4 +1,4 @@
-# Smelt Policy 0.38.0. `smelt policy sync` writes this file.
+# Smelt Policy 0.39.0. `smelt policy sync` writes this file.
 # Deviations belong in smelt.yml.
 
 # Shared conventions and rule settings for the maintainer's Python projects.
@@ -85,10 +85,14 @@ rules:
   layout/misplaced-static-helper: on
   layout/redundant-comment: on
   layout/redundant-module-name: on
+  meta/empty-project-rule-scope: on
+  meta/empty-project-rule-target: on
   meta/missing-tool-suppression-reason: on
   # Import existing public names without requiring new package APIs.
   meta/uncovered-package-facade: off
+  meta/unknown-project-rule-package: on
   meta/unused-allowance: on
+  meta/unused-project-rule-exclusion: on
   modeling/anonymous-dict-return: on
   modeling/anonymous-tuple-record: on
   modeling/dataclass-field-mutation: on
