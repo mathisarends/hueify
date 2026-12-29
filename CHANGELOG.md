@@ -48,6 +48,8 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.40.0. The shared policy now limits each branch to 10 statements.
+  Run `uv sync --locked --extra entertainment` and `uv run --locked smelt skill install`.
 - Upgrade to Smelt 0.39.0. Hueify now also rejects nested classes and local helpers that use
   nothing from the code around them. Run `uv sync --locked --extra entertainment` and
   `uv run --locked smelt skill install`.
