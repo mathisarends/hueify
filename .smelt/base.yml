@@ -1,4 +1,4 @@
-# Smelt Policy 0.39.0. `smelt policy sync` writes this file.
+# Smelt Policy 0.40.0. `smelt policy sync` writes this file.
 # Deviations belong in smelt.yml.
 
 # Shared conventions and rule settings for the maintainer's Python projects.
@@ -49,6 +49,7 @@ rules:
   complexity/excess-attribute-depth: on
   complexity/excess-boolean-nesting: on
   complexity/excess-boolean-terms: {max: 4}
+  complexity/excess-branch-statements: on
   complexity/excess-comprehension-steps: {max: 1}
   complexity/excess-constructor-decisions: {max: 2}
   complexity/excess-constructor-parameters: on
