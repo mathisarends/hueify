@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.40.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.41.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -17,55 +17,36 @@ architecture:
     default_entries: [hueify, hueify.onboarding]
     extras:
       entertainment: {imports: [cryptography]}
-  importers:
-    cryptography:
-      only: [hueify.entertainment.crypto]
-      reason: Keep the cryptography dependency inside the DTLS crypto adapter.
+  layer_root: hueify
   # Hue -> domains -> handles -> clip. Domains stay independent of each other,
   # except that a group is made of lights and scenes.
   layers:
-    models:
-      modules: [hueify.clip.models, hueify.errors]
-      third_party: {allow: [pydantic]}
-    credentials:
-      modules: [hueify.credentials]
-      may_depend_on: [models]
-      third_party: {allow: [pydantic, pydantic_settings]}
-    clip:
-      modules: [hueify.clip]
-      may_depend_on: [models, credentials]
-      third_party: {allow: [httpx2, pydantic]}
-    onboarding:
-      modules: [hueify.onboarding]
-      may_depend_on: [models, credentials]
-      third_party: {allow: [httpx2, pydantic]}
-    values:
-      modules: [hueify.color, hueify.duration]
-      may_depend_on: [clip]
-    handles:
-      modules: [hueify.handles]
-      may_depend_on: [clip, models]
-      third_party: {allow: [httpx2, pydantic]}
-    lights:
-      modules: [hueify.lights]
-      may_depend_on: [handles, clip, models, values]
-    scenes:
-      modules: [hueify.scenes]
-      may_depend_on: [handles, clip, models, values]
-    groups:
-      modules: [hueify.groups]
-      may_depend_on: [lights, scenes, handles, clip, models, values]
-    devices:
-      modules: [hueify.devices, hueify.sensors]
-      may_depend_on: [handles, clip, models]
-    entertainment:
-      modules: [hueify.entertainment]
-      may_depend_on: [handles, clip, models, values]
-      third_party: {allow: [cryptography, pydantic]}
-    client:
-      modules: [hueify.client]
-      may_depend_on: [lights, groups, scenes, devices, entertainment, clip, credentials]
-      third_party: {allow: [httpx2]}
+    models: []
+    credentials: [models]
+    clip: [models, credentials]
+    onboarding: [models, credentials]
+    values: [clip]
+    handles: [clip, models]
+    lights: [handles, clip, models, values]
+    scenes: [handles, clip, models, values]
+    groups: [lights, scenes, handles, clip, models, values]
+    devices: [handles, clip, models]
+    entertainment: [handles, clip, models, values]
+    client: [lights, groups, scenes, devices, entertainment, clip, credentials]
+  layer_modules:
+    models: [hueify.clip.models, hueify.errors]
+    values: [hueify.color, hueify.duration]
+    devices: [hueify.sensors]
+  third_party:
+    models: [pydantic]
+    credentials: [pydantic, pydantic_settings]
+    clip: [httpx2, pydantic]
+    onboarding: [httpx2, pydantic]
+    handles: [httpx2, pydantic]
+    entertainment: [pydantic]
+    client: [httpx2]
+    # Keep the cryptography dependency inside the DTLS crypto adapter.
+    hueify.entertainment.crypto: [cryptography]
   packages:
     - match: hueify.clip
       public: ['.', models, events]
