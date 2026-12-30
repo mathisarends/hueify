@@ -22,7 +22,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ty==1.4.0",
     "ruff==0.17.8",
-    "smelt-cli==0.40.0",
+    "smelt-cli==0.41.0",
 ]
 
 [tool.uv]

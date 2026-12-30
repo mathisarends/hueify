@@ -1,4 +1,4 @@
-# Smelt Policy 0.40.0. `smelt policy sync` writes this file.
+# Smelt Policy 0.41.0. `smelt policy sync` writes this file.
 # Deviations belong in smelt.yml.
 
 # Shared conventions and rule settings for the maintainer's Python projects.
@@ -31,7 +31,8 @@ style:
   type_dispatch: {style: match, min_branches: 2}
 
 architecture:
-  default_third_party: deny
+  # Each layer may import only the libraries a project lists for it.
+  third_party: {}
   import_graph:
     cycles: [modules]
 
@@ -154,11 +155,6 @@ rules:
   visibility/redundant-private-delegate: on
 
   # Library checks apply only where the library is imported.
-  dishka/redundant-provider: on
-  fastapi-canon/contract-in-router: on
-  fastapi-canon/prefer-empty-response: on
-  fastapi/missing-route-contract: on
-  fastapi/redundant-router-name: on
   pydantic/mutable-field-in-frozen-model: on
   pydantic/prefer-copy-replace: on
   pydantic/prefer-model: on
