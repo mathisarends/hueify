@@ -3,16 +3,21 @@ import struct
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager, closing
 
+# smelt: ignore[api/forbidden-module-import] -- The fake bridge derives its keys with the client's key schedule.
 from hueify.entertainment.crypto import (
     RecordAuthenticationError,
     RecordProtection,
     SessionKeys,
 )
+
+# smelt: ignore[api/forbidden-module-import] -- The fake bridge answers with the client's DTLS constants.
 from hueify.entertainment.dtls import (
     CIPHER_SUITE,
     ContentType,
     HandshakeType,
 )
+
+# smelt: ignore[api/forbidden-module-import] -- The fake bridge reads and writes records with the client's codec.
 from hueify.entertainment.records import (
     Record,
     parse_handshake_messages,
