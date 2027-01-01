@@ -30,8 +30,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Check the policy copy
-        run: uv run --frozen smelt policy check --active
+      - name: Check the House Style copy
+        run: uv run --frozen smelt style sync --check --active
 
       - name: Lint
         if: ${{ !cancelled() }}

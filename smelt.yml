@@ -1,6 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
   source_roots: [.]
@@ -68,26 +68,29 @@ tests:
   mirror_suffixes: true
 
 docs:
-  allow: {extend: [examples/README.md]}
-  markdown: ["**/README.md"]
-  prose_budgets:
-    examples/README.md: 300
-
-style:
-  imports: {style: absolute}
-  # Every bridge resource and event names its variant in this field.
-  discriminator_name: type
-  errors:
-    base: hueify.errors.HueifyError
-    allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
-  navigation:
-    # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
-    namespace_types: [hueify.clip.ClipClient]
+  allow: [README.md, AGENTS.md, CHANGELOG.md, examples/README.md]
+  prose_budgets: {"**/README.md": 400, examples/README.md: 300, AGENTS.md: 150}
 
 rules:
+  api/excess-package-import-paths: on
+  api/missing-facade-export: on
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  architecture/unclassified-module: on
+  architecture/uncovered-source: on
+  # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
+  complexity/excess-attribute-depth: {namespace_types: [hueify.clip.ClipClient]}
+  complexity/inline-constructor-receiver: on
   docs/excess-instruction-words: {max: 200}
-  docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
+  layout/import-style-convention: {style: absolute}
+  # Every bridge resource and event names its variant in this field.
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception:
+    base: hueify.errors.HueifyError
+    allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
 
 ignore:
   - rule: api/excess-package-import-paths
