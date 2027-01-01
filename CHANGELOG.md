@@ -48,6 +48,11 @@ start a new Unreleased section.
 
 ### Development
 
+- Upgrade to Smelt 0.43.0. The House Style in `.smelt/style.yml` replaces `.smelt/base.yml`, and CI
+  and the commit hooks check it with `smelt style sync --check --active`.
+  Of the architecture checks, only import cycles, the optional `cryptography` import and the ban
+  on importing `examples` from the library remain.
+  Run `uv sync --locked --extra entertainment` and `uv run --locked smelt skill install --force`.
 - Upgrade to Smelt 0.42.0. The shared policy now rejects Markdown files that `docs.allow` in
   `smelt.yml` does not list, and limits prose in `README.md` and `AGENTS.md`.
   Run `uv sync --locked --extra entertainment` and `uv run --locked smelt skill install`.

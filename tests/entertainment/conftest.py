@@ -1,6 +1,5 @@
 import pytest
 
-# smelt: ignore[api/forbidden-module-import] -- The DTLS and stream tests share these shortened handshake timeouts.
 from hueify.entertainment import dtls
 
 

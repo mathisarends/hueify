@@ -33,9 +33,9 @@ repos:
         pass_filenames: false
         always_run: true
         require_serial: true
-      - id: smelt-policy
-        name: smelt policy check
-        entry: uv run --frozen smelt policy check --active
+      - id: smelt-style
+        name: smelt style sync --check
+        entry: uv run --frozen smelt style sync --check --active
         language: system
         pass_filenames: false
         always_run: true

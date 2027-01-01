@@ -1,6 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
   source_roots: [.]
@@ -8,88 +8,36 @@ project:
   test_roots: [tests]
 
 architecture:
-  # Standalone scripts assemble clients, but library modules must never import them.
+  # The wheel ships without the examples, so the library must never import them.
   composition_root: [examples]
-  import_graph:
-    # Only runtime cycles can prevent the library from loading.
-    type_checking_cycles: ignore
+  # Only runtime cycles can prevent the library from loading.
+  import_graph: {cycles: [modules], type_checking_cycles: ignore}
+  # Importing Hueify must work without the extra. The tests always install it.
   optional_imports:
-    default_entries: [hueify, hueify.onboarding]
     extras:
-      entertainment: {imports: [cryptography]}
-  layer_root: hueify
-  # Hue -> domains -> handles -> clip. Domains stay independent of each other,
-  # except that a group is made of lights and scenes.
-  layers:
-    models: []
-    credentials: [models]
-    clip: [models, credentials]
-    onboarding: [models, credentials]
-    values: [clip]
-    handles: [clip, models]
-    lights: [handles, clip, models, values]
-    scenes: [handles, clip, models, values]
-    groups: [lights, scenes, handles, clip, models, values]
-    devices: [handles, clip, models]
-    entertainment: [handles, clip, models, values]
-    client: [lights, groups, scenes, devices, entertainment, clip, credentials]
-  layer_modules:
-    models: [hueify.clip.models, hueify.errors]
-    values: [hueify.color, hueify.duration]
-    devices: [hueify.sensors]
-  third_party:
-    models: [pydantic]
-    credentials: [pydantic, pydantic_settings]
-    clip: [httpx2, pydantic]
-    onboarding: [httpx2, pydantic]
-    handles: [httpx2, pydantic]
-    entertainment: [pydantic]
-    client: [httpx2]
-    # Keep the cryptography dependency inside the DTLS crypto adapter.
-    hueify.entertainment.crypto: [cryptography]
-  packages:
-    - match: hueify.clip
-      public: ['.', models, events]
-      test_access: mirrored
-      min_imports_to_bundle: 3
-      min_importers_to_export: 2
-      symbols:
-        '.':
-          # Color conversion uses bridge coordinates without needing a bridge client.
-          hueify.color: [ColorXY]
-    - match: [hueify.clip.*, hueify.entertainment, hueify.handles, hueify.lights, hueify.onboarding]
-      public: ['.']
-      test_access: mirrored
-      min_imports_to_bundle: 2
-      min_importers_to_export: 2
+      entertainment: {entries: [hueify, hueify.onboarding], imports: [cryptography]}
 
 tests:
   layout: mirror
   mirror_suffixes: true
 
 docs:
-  allow: {extend: [examples/README.md]}
-  markdown: ["**/README.md"]
-  prose_budgets:
-    examples/README.md: 300
-
-style:
-  imports: {style: absolute}
-  # Every bridge resource and event names its variant in this field.
-  discriminator_name: type
-  errors:
-    base: hueify.errors.HueifyError
-    allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
-  navigation:
-    # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
-    namespace_types: [hueify.clip.ClipClient]
+  allow: [README.md, AGENTS.md, CHANGELOG.md, examples/README.md]
+  prose_budgets: {"**/README.md": 400, examples/README.md: 300, AGENTS.md: 150}
 
 rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  # Its attributes are the endpoints, so hue.clip.lights.get() is one call.
+  complexity/excess-attribute-depth: {namespace_types: [hueify.clip.ClipClient]}
+  complexity/inline-constructor-receiver: on
   docs/excess-instruction-words: {max: 200}
-  docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
-
-ignore:
-  - rule: api/excess-package-import-paths
-    paths: [tests/entertainment/bridge.py]
-    reason: The fake bridge speaks the server side of DTLS with the client's key schedule and record codec.
+  layout/import-style-convention: {style: absolute}
+  # Every bridge resource and event names its variant in this field.
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception:
+    base: hueify.errors.HueifyError
+    allow: [ValueError, TypeError, RuntimeError, TimeoutError, ConnectionError]
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
